@@ -250,7 +250,9 @@ function createApp(env = process.env) {
     };
     try {
       const url = req.url.split('?')[0];
-      if (req.method === 'GET' && files[url]) {
+      // Uptime monitors send HEAD. It is answered like GET, and Node leaves out the body.
+      const method = req.method === 'HEAD' ? 'GET' : req.method;
+      if (method === 'GET' && files[url]) {
         const [file, type] = files[url];
         res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
         return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
@@ -262,12 +264,12 @@ function createApp(env = process.env) {
         return send(200, { ok: true });
       }
       const m = /^(\/api\/(?:accounts|snapshots))\/([\d-]+)$/.exec(url);
-      const key = `${req.method} ${m ? m[1] + (m[1].endsWith('accounts') ? '/:id' : '/:date') : url}`;
+      const key = `${method} ${m ? m[1] + (m[1].endsWith('accounts') ? '/:id' : '/:date') : url}`;
       const handler = routes[key] || authed[key];
       if (!handler) throw fail(404, 'Not found');
 
       let body = {};
-      if (req.method !== 'GET') {
+      if (method !== 'GET') {
         // A custom header cannot be sent cross-site without CORS, which this server never grants.
         if (req.headers['x-app'] !== '1') throw fail(403, 'Forbidden');
         const raw = await readRaw(req);

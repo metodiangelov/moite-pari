@@ -111,3 +111,9 @@ test('stripe webhook accepts only signed events', async t => {
   await hook({ type: 'customer.subscription.deleted', data: { object: { customer: 'cus_1' } } }, secret);
   assert.equal((await a('GET', '/api/state')).data.user.plan, 'free');
 });
+
+test('HEAD requests from uptime monitors succeed', async t => {
+  const { server, base } = await start();
+  t.after(() => server.close());
+  for (const url of ['/', '/api/config']) assert.equal((await fetch(base + url, { method: 'HEAD' })).status, 200);
+});
