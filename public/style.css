@@ -107,3 +107,14 @@ circle.k1,circle.k2,circle.k3,circle.k4,circle.k5{background:none}
 .help-play .help-icon{box-shadow:0 2px 14px rgba(0,0,0,.6)}
 .dust{position:fixed;z-index:4;border-radius:50%;pointer-events:none;background:radial-gradient(circle,#fff6c9 0,#f3cd55 45%,#b8860b 100%);box-shadow:0 0 7px 1px rgba(243,205,85,.8)}
 .card.rise{opacity:0;transform:translateY(18px)}.card.rise.in{opacity:1;transform:none;transition:opacity .4s ease-out,transform .4s ease-out}
+/* bottom menu and back-to-top */
+#app .card{scroll-margin-top:12px}
+#app{padding-bottom:150px}
+#tabbar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+#tabbar button{flex:1;max-width:180px;display:flex;flex-direction:column;align-items:center;gap:1px;border:0;background:none;color:var(--mut);font-size:12px;padding:4px;border-radius:12px}
+#tabbar button span{font-size:20px;line-height:1.2}
+#tabbar button[aria-current]{background:var(--soft);color:var(--ink);font-weight:700}
+#toTop{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom));z-index:5;width:46px;height:46px;min-height:0;padding:0;border-radius:50%;border:0;font-size:22px;background:linear-gradient(135deg,var(--g1),var(--g2));color:var(--on);box-shadow:0 4px 14px #0006}
+#toTop[hidden]{display:none}
+body[data-screen=app] :is(.bgc,.help),body[data-screen=guest] :is(.bgc,.help){bottom:calc(74px + env(safe-area-inset-bottom))}
+body[data-screen=app] #status,body[data-screen=guest] #status{bottom:calc(132px + env(safe-area-inset-bottom))}

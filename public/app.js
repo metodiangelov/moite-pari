@@ -33,7 +33,7 @@ async function startGuest(){
 function showApp(){
   $('listHint').textContent='Натисни върху сума, за да я смениш. '+(guest?'Като гост нищо не се запазва.':'Записва се автоматично.');
   $('auth').hidden=true;$('app').hidden=false;
-  $('guestBar').hidden=!guest;$('profile').hidden=guest;
+  $('guestBar').hidden=!guest;$('guestProfile').hidden=!guest;$('profile').hidden=guest;
   document.body.dataset.screen=guest?'guest':'app';
 }
 // Guest changes live only in this page's memory, so a refresh clears them.
@@ -354,7 +354,7 @@ $('eye').onclick=()=>{
   i.type=shown?'text':'password';$('eye').textContent=shown?'🙈':'👁️';$('eye').setAttribute('aria-label',shown?'Скрий паролата':'Покажи паролата');
 };
 $('tabRegister').onclick=()=>show('register');$('tabLogin').onclick=()=>show('login');$('toLogin').onclick=()=>show('login');$('toForgot').onclick=()=>show('forgot');
-$('guestRegister').onclick=()=>show('register');$('guestLogin').onclick=()=>show('login');
+$('guestRegister').onclick=$('guestRegister2').onclick=()=>show('register');$('guestLogin').onclick=$('guestLogin2').onclick=()=>show('login');
 $('toGuest').onclick=()=>{if(guest){showApp();render()}else{history.replaceState(null,'','/');load()}};
 $('authForm').onsubmit=async e=>{
   e.preventDefault();$('authErr').textContent='';
@@ -366,7 +366,7 @@ $('authForm').onsubmit=async e=>{
     if(mode==='forgot'){$('authErr').textContent='Ако има такъв профил, изпратихме имейл.';return}
     $('authForm').reset();history.replaceState(null,'','/');
     if(mode==='register'&&guest)await keepGuestData().catch(e=>say(e.message));
-    await load();
+    await load();scrollTo(0,0);
   }catch(err){$('authErr').textContent=err.message;resetHuman()} // a solved puzzle works only once
   finally{$('authBtn').disabled=false}
 };
@@ -403,6 +403,23 @@ $('delForm').onsubmit=async e=>{
   e.preventDefault();
   try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});try{localStorage.removeItem(spendKey())}catch(e){}location.href='/'}catch(err){say(err.message)}
 };
+// Bottom menu: everything stays on one page; a button jumps to its part and lights up while you are there.
+const calmScroll=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+const part={home:()=>null,analysis:()=>$('pie').closest('.card'),profile:()=>guest?$('guestProfile'):$('profile')};
+const tabs=[...document.querySelectorAll('#tabbar button')];
+tabs.forEach(b=>b.onclick=()=>{
+  const to=part[b.dataset.view]();
+  if(to)to.scrollIntoView({behavior:calmScroll(),block:'start'});else scrollTo({top:0,behavior:calmScroll()});
+});
+function onScroll(){
+  $('toTop').hidden=scrollY<400;
+  if($('app').hidden)return;
+  const line=innerHeight*.45,atEnd=innerHeight+scrollY>=document.documentElement.scrollHeight-4;
+  const view=atEnd&&scrollY>0?'profile':part.profile().getBoundingClientRect().top<line?'profile':part.analysis().getBoundingClientRect().top<line?'analysis':'home';
+  tabs.forEach(b=>b.dataset.view===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+}
+addEventListener('scroll',onScroll,{passive:true});
+$('toTop').onclick=()=>scrollTo({top:0,behavior:calmScroll()});
 if(location.hash.startsWith('#reset=')){resetToken=location.hash.slice(7);show('reset')}
 else if(location.hash==='#paid')awaitPro();
 else load();

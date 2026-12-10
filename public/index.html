@@ -132,10 +132,21 @@
   <form id="delForm" hidden><label>Потвърди с паролата си<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button class="del">Изтрий всичко завинаги</button></div></form>
   <p class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
 </section>
+<section class="card" id="guestProfile" hidden>
+  <h2>👤 Профил</h2>
+  <p class="mut">Регистрирай се, за да се запазят сметките и целта ти.</p>
+  <div class="row"><button type="button" class="pri" id="guestRegister2">Регистрация</button><button type="button" id="guestLogin2">Вход</button></div>
+</section>
 <div id="installBox" class="card" hidden><b>📲 Сложи „Моите пари“ като приложение</b>
   <p class="mut" id="iosHint" hidden>В Safari натисни „Споделяне“ и после „Към началния екран“.</p>
   <div class="row"><button id="installBtn" class="pri" hidden>Инсталирай</button></div></div>
 <p class="mut" style="text-align:center"><a href="/privacy" target="_blank">Поверителност</a></p>
+<button type="button" id="toTop" aria-label="Към началото на страницата" hidden>↑</button>
+<nav id="tabbar" aria-label="Раздели">
+  <button type="button" data-view="home" aria-current="page"><span>🏠</span>Начало</button>
+  <button type="button" data-view="analysis"><span>📊</span>Анализ</button>
+  <button type="button" data-view="profile"><span>👤</span>Профил</button>
+</nav>
 </main>
 <script src="/app.js"></script>
 <script src="/help.js"></script>
