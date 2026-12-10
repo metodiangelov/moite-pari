@@ -129,6 +129,13 @@
     <button id="copyBtn">📋 Копирай за Excel</button><button id="exportBtn">⬇ Изтегли моите данни</button>
     <button id="logout">Изход</button><button id="delMe" class="del">Изтрий профила</button>
   </div>
+  <div class="row"><button type="button" id="passBtn">🔑 Смени паролата</button></div>
+  <form id="passForm" hidden>
+    <label>Сегашна парола<input name="current" type="password" autocomplete="current-password" required></label>
+    <label>Нова парола (поне 8 знака)<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <div class="row"><button class="pri">Запази новата парола</button></div>
+    <p class="warn" id="passErr" role="alert"></p>
+  </form>
   <form id="delForm" hidden><label>Потвърди с паролата си<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button class="del">Изтрий всичко завинаги</button></div></form>
   <p class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
 </section>

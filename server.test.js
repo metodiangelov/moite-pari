@@ -257,3 +257,17 @@ test('video previews are served from our side, only for listed videos', async t 
   assert.equal(await ok.text(), 'jpg');
   assert.equal((await fetch(base + '/thumb/zzzzzzzzzzz.jpg')).status, 404);
 });
+
+test('password can be changed from the profile', async t => {
+  const { server, client } = await start();
+  t.after(() => server.close());
+  const a = client(), other = client();
+  await a('POST', '/api/register', user);
+  await other('POST', '/api/login', user);
+  assert.equal((await a('POST', '/api/password', { current: 'wrong-password', password: 'New-password-2' })).status, 401);
+  assert.equal((await a('POST', '/api/password', { current: user.password, password: 'short' })).status, 400);
+  assert.equal((await a('POST', '/api/password', { current: user.password, password: 'New-password-2' })).status, 200);
+  assert.equal((await a('GET', '/api/state')).status, 200);
+  assert.equal((await other('GET', '/api/state')).status, 401);
+  assert.equal((await client()('POST', '/api/login', { ...user, password: 'New-password-2' })).status, 200);
+});

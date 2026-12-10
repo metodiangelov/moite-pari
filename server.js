@@ -438,6 +438,17 @@ function createApp(env = process.env) {
     },
     'DELETE /api/snapshots/:date': async ({ user, id }) => { await run('DELETE FROM snapshots WHERE user_id=? AND date=?', user.id, id); },
     'GET /api/export': async ({ user }) => ({ email: user.email, ...(await state(user)) }),
+    'POST /api/password': async ({ user, body, res }) => {
+      rateLimit('pass:' + user.id);
+      if (!(await checkPassword(String(body.current || ''), user.pass))) throw fail(401, 'Грешна сегашна парола.');
+      const password = String(body.password || '');
+      if (password.length < 8 || password.length > 200) throw fail(400, 'Паролата трябва да е поне 8 знака.');
+      await run('UPDATE users SET pass=? WHERE id=?', await hashPassword(password), user.id);
+      // Every other device is signed out; this one gets a fresh session.
+      await run('DELETE FROM resets WHERE user_id=?', user.id);
+      await run('DELETE FROM sessions WHERE user_id=?', user.id);
+      await startSession(res, user.id);
+    },
     'POST /api/delete-me': async ({ user, body, res }) => {
       rateLimit('del:' + user.id);
       if (!(await checkPassword(String(body.password || ''), user.pass))) throw fail(401, 'Грешна парола.');

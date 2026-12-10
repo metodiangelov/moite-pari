@@ -406,6 +406,13 @@ $('delForm').onsubmit=async e=>{
   e.preventDefault();
   try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});try{localStorage.removeItem(spendKey())}catch(e){}location.href='/'}catch(err){say(err.message)}
 };
+$('passBtn').onclick=()=>{const f=$('passForm');f.hidden=!f.hidden;f.reset();$('passErr').textContent='';if(!f.hidden)f.elements.current.focus()};
+$('passForm').onsubmit=async e=>{
+  e.preventDefault();const f=$('passForm');$('passErr').textContent='';
+  try{await api('POST','/api/password',{current:f.elements.current.value,password:f.elements.password.value});f.reset();f.hidden=true;say('Паролата е сменена ✓')}
+  catch(err){$('passErr').textContent=err.message}
+};
+
 // Bottom menu: everything stays on one page; a button jumps to its part and lights up while you are there.
 const calmScroll=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
 const part={home:()=>null,analysis:()=>$('pie').closest('.card'),profile:()=>guest?$('guestProfile'):$('profile')};
