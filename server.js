@@ -6,7 +6,9 @@ const crypto = require('node:crypto');
 const database = require('./db');
 
 const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
-const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF'];
+const FIAT = ['EUR', 'USD', 'GBP', 'CHF'];
+const COINS = ['BTC', 'ETH', 'SOL', 'USDT'];
+const CURRENCIES = [...FIAT, ...COINS];
 const SESSION_MS = 30 * 864e5;
 const HELP = JSON.parse(fs.readFileSync(path.join(__dirname, 'help.json'), 'utf8'));
 
@@ -151,14 +153,14 @@ function createApp(env = process.env) {
   // Reference rates of the European Central Bank: how many euro one unit is worth. Cached, and nothing about users is sent.
   const RATES_URL = env.RATES_URL || 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
   let ratesCache = null, ratesUntil = 0;
-  async function getRates() {
+  async function getEcb() {
     if (RATES_URL === 'off' || Date.now() < ratesUntil) return ratesCache;
     ratesUntil = Date.now() + 10 * 60e3; // after a failure, try again no sooner than this
     try {
       const r = await fetch(RATES_URL, { signal: AbortSignal.timeout(4000) });
       const xml = r.ok ? await r.text() : '';
       const rates = {};
-      for (const cur of CURRENCIES) {
+      for (const cur of FIAT) {
         const perEuro = Number(new RegExp(`currency=['"]${cur}['"]\\s+rate=['"]([\\d.]+)['"]`).exec(xml)?.[1]);
         if (perEuro > 0) rates[cur] = Math.round(1e6 / perEuro) / 1e6;
       }
@@ -167,14 +169,35 @@ function createApp(env = process.env) {
     } catch { console.error('ECB rates unavailable'); }
     return ratesCache;
   }
+  // Crypto prices in euro from Coinbase's public price list. Also cached, also without anything about users.
+  const CRYPTO_URL = env.CRYPTO_URL || (env.RATES_URL ? 'off' : 'https://api.coinbase.com/v2/prices');
+  let coins = {}, coinsUntil = 0;
+  async function getCoins() {
+    if (CRYPTO_URL === 'off' || Date.now() < coinsUntil) return coins;
+    coinsUntil = Date.now() + 10 * 60e3;
+    await Promise.all(COINS.map(async coin => {
+      try {
+        const r = await fetch(`${CRYPTO_URL}/${coin}-EUR/spot`, { signal: AbortSignal.timeout(4000) });
+        const price = Number(r.ok && (await r.json()).data?.amount);
+        if (price > 0 && price < 1e6) coins = { ...coins, [coin]: price };
+      } catch { console.error('Crypto price unavailable', coin); }
+    }));
+    return coins;
+  }
+  async function getRates() {
+    const [ecb, crypto] = await Promise.all([getEcb(), getCoins()]);
+    return { date: ecb?.date || null, rates: { ...ecb?.rates, ...crypto } };
+  }
   const withRate = async body => {
-    const rate = (await getRates())?.rates[body.cur];
+    const rate = (await getRates()).rates[body.cur];
     return rate ? { ...body, rate } : body;
   };
   async function refreshRates(userId) {
-    const latest = await getRates();
-    for (const [cur, rate] of Object.entries(latest?.rates || {})) {
-      await run('UPDATE accounts SET rate=? WHERE user_id=? AND cur=? AND rate<>?', rate, userId, cur, rate);
+    const { rates } = await getRates();
+    // Write only when a currency this profile holds has moved.
+    const held = await all("SELECT DISTINCT cur, rate FROM accounts WHERE user_id=? AND cur<>'EUR'", userId);
+    for (const { cur, rate } of held) {
+      if (rates[cur] && rates[cur] !== rate) await run('UPDATE accounts SET rate=? WHERE user_id=? AND cur=?', rates[cur], userId, cur);
     }
   }
 
@@ -311,7 +334,7 @@ function createApp(env = process.env) {
       await run('UPDATE chats SET last=? WHERE id=?', Date.now(), id);
     },
     'GET /api/challenge': () => challenge(),
-    'GET /api/rates': async () => (await getRates()) || { date: null, rates: {} },
+    'GET /api/rates': async () => getRates(),
     'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP, paddle: selling ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);

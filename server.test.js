@@ -231,3 +231,17 @@ test('goal is private, and currency rates come from the ECB feed', async t => {
   await a('DELETE', '/api/goal');
   assert.equal((await a('GET', '/api/state')).data.goal, null);
 });
+
+test('crypto amounts are priced from the public price list', async t => {
+  const prices = require('node:http').createServer((req, res) => res.end(JSON.stringify({ data: { amount: req.url.includes('BTC') ? '80000.5' : '0' } })));
+  await new Promise(ok => prices.listen(0, ok));
+  const { server, client } = await start({ CRYPTO_URL: 'http://127.0.0.1:' + prices.address().port });
+  t.after(() => { server.close(); prices.close(); prices.closeAllConnections(); });
+  const a = client();
+  await a('POST', '/api/register', user);
+  await a('POST', '/api/accounts', { ...acc, cur: 'BTC', balance: 0.015, rate: 1 });
+  const mine = (await a('GET', '/api/state')).data;
+  assert.equal(mine.accounts[0].rate, 80000.5);
+  assert.equal(mine.accounts[0].balance, 0.015);
+  assert.equal(mine.rates.rates.ETH, undefined);
+});

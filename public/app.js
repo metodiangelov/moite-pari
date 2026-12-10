@@ -3,6 +3,10 @@ let goal=null,rates={date:null,rates:{}},accounts=[],snaps=[],editing=null,me=nu
 const $=id=>document.getElementById(id);
 const eur=n=>new Intl.NumberFormat('bg-BG',{style:'currency',currency:'EUR'}).format(n);
 const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
+// Coins are counted in small pieces, so they keep 8 decimals and a dot is never a thousands separator.
+const COINS=['BTC','ETH','SOL','USDT'];
+const qty=(v,cur)=>COINS.includes(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):num(v);
+const parseAmount=(s,cur)=>{if(!COINS.includes(cur))return parse(s);const t=String(s).replace(/\s/g,'').replace(',','.');return t===''?NaN:Number(t)};
 const rateOf=a=>a.cur==='EUR'?1:Number(a.rate)||0;
 const inEur=a=>(Number(a.balance)||0)*rateOf(a);
 const total=()=>Math.round(accounts.reduce((s,a)=>s+inEur(a),0)*100)/100;
@@ -92,9 +96,9 @@ function render(){
       left.append(el('div',a.name,'name'),el('div',a.type+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
       const old=days(a.updated);
       left.append(el('div',old>30?'⚠ не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut'));
-      const inp=el('input',null,'money');inp.value=num(a.balance);inp.inputMode='decimal';inp.setAttribute('aria-label','Салдо на '+a.name);
+      const inp=el('input',null,'money');inp.value=qty(a.balance,a.cur);inp.inputMode='decimal';inp.setAttribute('aria-label','Салдо на '+a.name);
       inp.onkeydown=e=>{if(e.key==='Enter')inp.blur()};
-      inp.onchange=()=>{const v=parse(inp.value);if(!isFinite(v)){say('Невалидна сума.');inp.value=num(a.balance);return}say('');inp.blur();act('PUT','/api/accounts/'+a.id,{...a,balance:v},'Записано ✓')};
+      inp.onchange=()=>{const v=parseAmount(inp.value,a.cur);if(!isFinite(v)){say('Невалидна сума.');inp.value=qty(a.balance,a.cur);return}say('');inp.blur();act('PUT','/api/accounts/'+a.id,{...a,balance:v},'Записано ✓')};
       const ed=el('button','✏️');ed.setAttribute('aria-label','Редактирай '+a.name);ed.onclick=()=>openEd(a);
       row.append(el('div',ICONS[a.type]||'💼','ico'),left,inp,ed);
       const conf=el('button','✓ Още е вярно','sm');conf.onclick=()=>{conf.blur();act('PUT','/api/accounts/'+a.id,a,'Записано ✓')};
@@ -106,7 +110,11 @@ function render(){
 
   pie(t);
   const used=[...new Set(accounts.map(a=>a.cur))].filter(c=>rates.rates[c]);
-  $('ratesNote').textContent=used.length?'Курсове на ЕЦБ към '+bgDate(rates.date)+': '+used.map(c=>'1 '+c+' = '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(rates.rates[c])+' €').join(', '):'';
+  const price=c=>'1 '+c+' = '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(rates.rates[c])+' €';
+  const fiat=used.filter(c=>!COINS.includes(c)),coin=used.filter(c=>COINS.includes(c));
+  $('ratesNote').textContent=[fiat.length&&'Курсове на ЕЦБ към '+bgDate(rates.date)+': '+fiat.map(price).join(', '),coin.length&&'Крипто цени от Coinbase: '+coin.map(price).join(', ')].filter(Boolean).join('. ');
+  runway(t);badges(t,sorted);
+  $('remind').hidden=!accounts.length||sorted.some(s=>s.date.slice(0,7)===today().slice(0,7));
 
   const body=$('hist');body.replaceChildren();
   [...sorted].reverse().forEach(s=>{
@@ -178,6 +186,64 @@ goalForm.onsubmit=async e=>{
 };
 $('goalDel').onclick=async()=>{if(await act('DELETE','/api/goal'))$('goalEditor').close()};
 
+// Monthly spending stays in this browser, one value per profile; a guest's is not kept at all.
+let guestSpend=0;
+const spendKey=()=>'spend:'+(me&&me.user?me.user.email:'');
+const getSpend=()=>{if(guest)return guestSpend;try{return Number(localStorage.getItem(spendKey()))||0}catch(e){return guestSpend}};
+function runway(t){
+  const spend=getSpend(),input=$('spend');
+  if(document.activeElement!==input)input.value=spend?num(spend):'';
+  const out=$('runway');out.replaceChildren();
+  if(!spend||t<=0){out.append(el('p',spend?'Добави сметка, за да сметнем.':'Напиши колко харчиш на месец.','mut'));return}
+  const span=v=>{const m=v/spend;return m>1200?'над 100 години':m>=24?num(Math.floor(m/12*10)/10)+' години':num(Math.floor(m*10)/10)+' месеца'};
+  out.append(el('div',span(t),'big'));
+  if(t/spend<=1200){const end=new Date();end.setDate(end.getDate()+Math.floor(t/spend*30.44));out.append(el('div','приблизително до '+new Intl.DateTimeFormat('bg-BG',{month:'long',year:'numeric'}).format(end),'mut'))}
+  const cash=accounts.filter(a=>a.type==='Банка'||a.type==='Брой').reduce((s,a)=>s+inEur(a),0);
+  if(Math.abs(cash-t)>.01)out.append(el('div','Само с парите в банка и в брой: '+span(Math.max(cash,0)),'mut'));
+}
+$('spend').onchange=()=>{
+  const v=parse($('spend').value);guestSpend=v>0?v:0;
+  if(!guest)try{localStorage.setItem(spendKey(),guestSpend)}catch(e){}
+  $('spend').blur();runway(total());
+};
+function badges(t,sorted){
+  const months=new Set(sorted.map(s=>s.date.slice(0,7))).size,kinds=new Set(accounts.filter(a=>inEur(a)>0).map(a=>a.type)).size;
+  const part=goal?t/goal.target:0;
+  const list=[
+    ['🌱','Първа стъпка','Добави сметка',accounts.length>0],
+    ['📌','Първи запис','Запиши общата сума',months>0],
+    ['🧺','Не всичко в една кошница','Пари в 3 различни вида',kinds>=3],
+    ['🎯','С цел','Постави си цел',!!goal],
+    ['🗓️','Постоянство','Записи в 3 различни месеца',months>=3],
+    ['🔥','Половин година','Записи в 6 различни месеца',months>=6],
+    ['📈','Нагоре','Повече пари от първия запис',months>1&&t>sorted[0].total],
+    ['⛰️','Наполовина','50% от целта',part>=.5],
+    ['🏆','Успех','Постигни целта',part>=1],
+  ];
+  $('badgeCount').textContent=list.filter(b=>b[3]).length+' от '+list.length;
+  const box=$('badges');box.replaceChildren();
+  list.forEach(([icon,name,how,done])=>{
+    const li=el('li',null,done?'done':'');
+    li.append(el('span',icon,'badge-ico'),el('b',name),el('span',done?'Спечелено ✓':how,'mut'));box.append(li);
+  });
+}
+$('remindNow').onclick=()=>$('snapBtn').click();
+// A monthly event for the phone's own calendar, so no e-mail is needed.
+$('calBtn').onclick=()=>{
+  const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+1);
+  const day=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+'01';
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//moite-pari//BG','BEGIN:VEVENT','UID:monthly@moite-pari','DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),
+    'DTSTART:'+day+'T100000','DURATION:PT15M','RRULE:FREQ=MONTHLY;BYMONTHDAY=1','SUMMARY:Моите пари: запиши сумата за месеца','DESCRIPTION:'+location.origin,
+    'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Моите пари','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n');
+  const a=el('a');a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'}));a.download='moite-pari-napomnyane.ics';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+// Installing as an app. Chrome and Edge offer it through this event; iPhones only through the Share menu.
+let installPrompt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('installBox').hidden=false;$('installBtn').hidden=false});
+$('installBtn').onclick=async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('installBox').hidden=true};
+addEventListener('appinstalled',()=>{$('installBox').hidden=true});
+if(/iphone|ipad|ipod/i.test(navigator.userAgent)&&!navigator.standalone){$('installBox').hidden=false;$('iosHint').hidden=false}
+
 function chart(data){
   const box=$('chart');box.replaceChildren();$('tip').textContent='';
   if(data.length<2){box.append(el('p','Бутонът записва общата сума с днешна дата. Записвай я веднъж в месеца: след втория запис тук ще има графика.','mut'));return}
@@ -207,12 +273,13 @@ const form=$('form'),F=form.elements;
 const rateVis=()=>{
   const cur=F.cur.value,auto=rates.rates[cur];
   $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е 1 '+cur+'?';
-  $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?'1 '+cur+' = '+String(auto).replace('.',',')+' € (курс на ЕЦБ, обновява се сам)':'';
+  $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?'1 '+cur+' = '+String(auto).replace('.',',')+' € ('+(COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
+  $('amountText').textContent=COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
 };
 F.cur.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
-  if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=num(a.balance);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
+  if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=qty(a.balance,a.cur);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
   $('edTitle').textContent=a?'Редактиране на сметка':'Нова сметка';
   $('del').hidden=!a;$('del').textContent='Изтрий сметката';delete $('del').dataset.sure;
   rateVis();$('editor').showModal();F['name'].focus();
@@ -221,7 +288,7 @@ $('addBtn').onclick=()=>openEd();
 $('cancel').onclick=()=>{$('editor').close()};
 form.onsubmit=async e=>{
   e.preventDefault();
-  const balance=parse(F.balance.value),cur=F.cur.value,rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
+  const cur=F.cur.value,balance=parseAmount(F.balance.value,cur),rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
   $('ferr').textContent='';
   if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
   if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}
@@ -234,7 +301,7 @@ $('snapBtn').onclick=()=>act('POST','/api/snapshots',{},'Сумата за дн�
 $('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');$('hideBtn').textContent=h?'👀 Покажи сумите':'🙈 Скрий сумите'};
 $('copyBtn').onclick=async()=>{
   const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
-  const csv=['Име;Вид;Валута;Салдо;В EUR;Обновена',...accounts.map(a=>[q(a.name),q(a.type),q(a.cur),num(a.balance),num(inEur(a)),a.updated].join(';'))].join('\n');
+  const csv=['Име;Вид;Валута;Салдо;В EUR;Обновена',...accounts.map(a=>[q(a.name),q(a.type),q(a.cur),qty(a.balance,a.cur),num(inEur(a)),a.updated].join(';'))].join('\n');
   try{await navigator.clipboard.writeText(csv);say('Копирано. Постави го в Excel.')}catch(e){say('Копирането не е позволено тук.')}
 };
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>chart([...snaps].sort((a,b)=>a.date.localeCompare(b.date))),150)});
@@ -334,7 +401,7 @@ $('exportBtn').onclick=async()=>{
 $('delMe').onclick=()=>{$('delForm').hidden=!$('delForm').hidden};
 $('delForm').onsubmit=async e=>{
   e.preventDefault();
-  try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});location.href='/'}catch(err){say(err.message)}
+  try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});try{localStorage.removeItem(spendKey())}catch(e){}location.href='/'}catch(err){say(err.message)}
 };
 if(location.hash.startsWith('#reset=')){resetToken=location.hash.slice(7);show('reset')}
 else if(location.hash==='#paid')awaitPro();

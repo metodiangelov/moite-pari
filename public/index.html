@@ -48,6 +48,7 @@
   <div class="mut">Имаш общо</div>
   <div class="hero money" id="total">—</div>
   <div class="mut money" id="delta"></div>
+  <div id="remind" class="remind" hidden><span>Още не си записал сумата за този месец.</span><button id="remindNow" class="pri">📌 Запиши</button></div>
 </section>
 
 <section class="card" id="goalCard">
@@ -77,8 +78,8 @@
   <form id="form">
     <label>Име<input name="name" required maxlength="60" placeholder="напр. ДСК разплащателна"></label>
     <label>Вид<select name="type"><option>Банка</option><option>Брой</option><option>Инвестиции</option><option>Крипто</option><option>Друго</option></select></label>
-    <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option></select></label>
-    <label>Сума<input name="balance" required inputmode="decimal" value="0"></label>
+    <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option><option>BTC</option><option>ETH</option><option>SOL</option><option>USDT</option></select></label>
+    <label><span id="amountText">Сума</span><input name="balance" required inputmode="decimal" value="0"></label>
     <label id="rateL" hidden><span id="rateText"></span><input name="rate" inputmode="decimal"></label>
     <p class="mut" id="rateAuto" hidden></p>
     <div class="row" style="grid-column:1/-1"><button class="pri">Запази</button><button type="button" id="cancel">Отказ</button><button type="button" id="del" class="del" hidden>Изтрий сметката</button></div>
@@ -89,10 +90,23 @@
 <section class="card"><h2>Къде са парите</h2><div id="pie" class="money"></div><p class="mut" id="ratesNote"></p></section>
 
 <section class="card">
+  <h2>⏳ За колко време стигат парите</h2>
+  <label>Разходи на месец, в евро<input id="spend" class="money" inputmode="decimal" placeholder="напр. 900"></label>
+  <div id="runway" class="money"></div>
+</section>
+
+<section class="card">
+  <div class="top"><h2>🏅 Постижения</h2><span class="mut" id="badgeCount"></span></div>
+  <ul id="badges" class="badges"></ul>
+</section>
+
+<section class="card">
   <div class="top"><h2>История</h2><button id="snapBtn" class="pri">📌 Запиши днешната сума</button></div>
   <div id="chart" class="money"></div>
   <div id="tip" class="mut money" aria-live="polite"></div>
   <table class="money"><thead><tr><th>Дата</th><th>Общо</th><th>Промяна</th><th></th></tr></thead><tbody id="hist"></tbody></table>
+  <div class="row"><button id="calBtn">🗓️ Напомняй ми всеки месец</button></div>
+  <p class="mut">Сваля файл за календара на телефона или компютъра, с напомняне на 1-во число.</p>
 </section>
 <section class="card" id="profile">
   <h2>Профил</h2>
@@ -118,6 +132,9 @@
   <form id="delForm" hidden><label>Потвърди с паролата си<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button class="del">Изтрий всичко завинаги</button></div></form>
   <p class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
 </section>
+<div id="installBox" class="card" hidden><b>📲 Сложи „Моите пари“ като приложение</b>
+  <p class="mut" id="iosHint" hidden>В Safari натисни „Споделяне“ и после „Към началния екран“.</p>
+  <div class="row"><button id="installBtn" class="pri" hidden>Инсталирай</button></div></div>
 <p class="mut" style="text-align:center"><a href="/privacy" target="_blank">Поверителност</a></p>
 </main>
 <script src="/app.js"></script>
