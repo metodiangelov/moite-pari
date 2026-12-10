@@ -147,3 +147,24 @@ test('background video is served in parts', async t => {
   assert.equal(r.status, 206);
   assert.equal((await r.arrayBuffer()).byteLength, 100);
 });
+
+test('chat: visitor writes, the owner replies in Telegram', async t => {
+  const sent = [];
+  const tg = require('node:http').createServer((req, res) => {
+    let raw = ''; req.on('data', c => raw += c); req.on('end', () => { sent.push(JSON.parse(raw)); res.end('{"ok":true}'); });
+  });
+  await new Promise(ok => tg.listen(0, ok));
+  const { server, base, client } = await start({ TELEGRAM_BOT_TOKEN: '1:test', TELEGRAM_CHAT_ID: '42', TELEGRAM_API: 'http://127.0.0.1:' + tg.address().port });
+  t.after(() => { server.close(); tg.close(); tg.closeAllConnections(); });
+  const a = client(), b = client();
+  assert.equal((await a('POST', '/api/chat', { text: 'Здравей' })).status, 200);
+  const id = /chat:([a-f0-9]{16})/.exec(sent[0].text)[1];
+  const secret = crypto.createHmac('sha256', '1:test').update('webhook').digest('hex');
+  const hook = (from, key) => fetch(base + '/api/telegram', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': key },
+    body: JSON.stringify({ message: { text: 'Отговор', chat: { id: from }, reply_to_message: { text: 'chat:' + id } } }) });
+  assert.equal((await hook(42, 'wrong')).status, 401);
+  await hook(7, secret); // somebody else writing to the bot is ignored
+  assert.equal((await hook(42, secret)).status, 200);
+  assert.deepEqual((await a('GET', '/api/chat')).data.messages.map(m => [m.mine, m.text]), [[true, 'Здравей'], [false, 'Отговор']]);
+  assert.deepEqual((await b('GET', '/api/chat')).data.messages, []);
+});

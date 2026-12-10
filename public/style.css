@@ -64,3 +64,11 @@ a{color:var(--acc)}
 .human.ok{border-color:var(--fill);background:var(--soft)}
 #strength>div{height:6px;background:var(--soft);border-radius:6px}#strengthBar{display:block;height:100%;background:var(--fill);border-radius:6px;transition:width .2s}
 .trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.bgc{flex-direction:column}.bgc>button{background:var(--card)}
+.chat{width:min(300px,calc(100vw - 24px));background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.chat[hidden]{display:none}.chat span.mut{font-size:12px}.chat p{margin:0}.chat p:empty{display:none}
+.chat-list{display:flex;flex-direction:column;gap:4px;max-height:min(260px,40vh);overflow-y:auto}
+.msg{background:var(--soft);border-radius:12px;padding:6px 10px;align-self:flex-start;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.msg.mine{align-self:flex-end;background:var(--fill);color:var(--on)}
+.chat form{display:flex;flex-direction:row;gap:6px;margin:0}.chat form input:not(.trap){flex:1;min-width:0}
+.bgc{z-index:6}

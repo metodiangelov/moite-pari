@@ -18,6 +18,9 @@ function createApp(env = process.env) {
   const billing = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET);
   const mail = Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
 
+  const chat = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
+  const CHAT_MS = 90 * 864e5;
+
   const remote = Boolean(env.TURSO_DATABASE_URL && env.TURSO_AUTH_TOKEN);
   // The free Render plan erases local files, so refuse to run there without the online database.
   if (env.RENDER && !remote && !env.DB_PATH) throw new Error('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
@@ -33,6 +36,8 @@ function createApp(env = process.env) {
       name TEXT NOT NULL, type TEXT NOT NULL, cur TEXT NOT NULL, balance REAL NOT NULL, rate REAL, updated TEXT NOT NULL)`,
     'CREATE INDEX IF NOT EXISTS accounts_user ON accounts(user_id)',
     'CREATE TABLE IF NOT EXISTS snapshots(user_id INTEGER NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY(user_id, date))',
+    'CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, last INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, owner INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)',
   ];
   let schema;
   const ready = () => schema ||= (async () => { for (const sql of SCHEMA) await run(sql); })()
@@ -154,9 +159,63 @@ function createApp(env = process.env) {
     }
   }
 
+  // Live chat: visitors write on the site, the owner answers with "Reply" in Telegram.
+  const hookSecret = chat ? crypto.createHmac('sha256', env.TELEGRAM_BOT_TOKEN).update('webhook').digest('hex') : '';
+  async function telegram(method, params) {
+    const r = await fetch(`${env.TELEGRAM_API || 'https://api.telegram.org'}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    // The address holds the bot token, so only the status is logged.
+    if (!r?.ok) { console.error('Telegram', method, r?.status ?? 'unreachable'); throw fail(502, 'Чатът не е достъпен в момента.'); }
+  }
+  const say = text => telegram('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, text });
+  const currentChat = async req => {
+    const t = /(?:^|;\s*)chat=([a-f0-9]{48})/.exec(req.headers.cookie || '')?.[1];
+    return t && one('SELECT id FROM chats WHERE token=?', sha(t));
+  };
+
+  async function telegramWebhook(raw, secret) {
+    if (sha(String(secret || '')) !== sha(hookSecret)) throw fail(401, 'Forbidden');
+    const m = JSON.parse(raw).message;
+    if (!m?.text || String(m.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) return;
+    const id = /\bchat:([a-f0-9]{16})\b/.exec(m.reply_to_message?.text || '')?.[1];
+    if (!id) {
+      if (!m.text.startsWith('/')) await say('ℹ️ За да отговориш, задръж върху съобщението на посетителя и избери Reply.');
+      return;
+    }
+    if (!(await one('SELECT id FROM chats WHERE id=?', id))) return say('⚠️ Този чат вече е изтрит.');
+    await run('INSERT INTO messages(chat,owner,text,at) VALUES (?,1,?,?)', id, m.text.slice(0, 2000), Date.now());
+    await run('UPDATE chats SET last=? WHERE id=?', Date.now(), id);
+  }
+
   const routes = {
+    'GET /api/chat': async ({ req }) => {
+      const c = chat && await currentChat(req);
+      const rows = c ? await all('SELECT id,owner,text FROM messages WHERE chat=? ORDER BY id', c.id) : [];
+      return { messages: rows.map(r => ({ id: r.id, mine: !r.owner, text: r.text })) };
+    },
+    'POST /api/chat': async ({ req, res, body, ip }) => {
+      if (!chat) throw fail(404, 'Not found');
+      if (body.website) return;
+      const text = String(body.text || '').trim().slice(0, 1000);
+      if (!text) throw fail(400, 'Напиши съобщение.');
+      rateLimit('chat:' + ip, 20, 10 * 60e3);
+      let c = await currentChat(req), token;
+      const id = c ? c.id : crypto.randomBytes(8).toString('hex');
+      await say(`💬 Моите пари${c ? '' : ' · нов чат'}\n\n${text}\n\n↩️ Отговори с Reply на това съобщение.\nchat:${id}`);
+      if (!c) {
+        const old = Date.now() - CHAT_MS;
+        await run('DELETE FROM messages WHERE chat IN (SELECT id FROM chats WHERE last<?)', old);
+        await run('DELETE FROM chats WHERE last<?', old);
+        token = crypto.randomBytes(24).toString('hex');
+        await run('INSERT INTO chats VALUES (?,?,?)', id, sha(token), Date.now());
+        res.setHeader('Set-Cookie', `chat=${token}; HttpOnly; SameSite=Lax; Path=/api/chat; Max-Age=${CHAT_MS / 1000}${secure ? '; Secure' : ''}`);
+      }
+      await run('INSERT INTO messages(chat,owner,text,at) VALUES (?,0,?,?)', id, text, Date.now());
+      await run('UPDATE chats SET last=? WHERE id=?', Date.now(), id);
+    },
     'GET /api/challenge': () => challenge(),
-    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, help: HELP }),
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       checkHuman(body);
@@ -260,7 +319,7 @@ function createApp(env = process.env) {
   };
 
   const files = {
-    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'],
+    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'], '/chat.js': ['chat.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css'], '/privacy': ['privacy.html', 'text/html'],
     '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };
@@ -305,6 +364,12 @@ function createApp(env = process.env) {
         await stripeWebhook(await readRaw(req), req.headers['stripe-signature']);
         return send(200, { ok: true });
       }
+      if (url === '/api/telegram' && req.method === 'POST') {
+        if (!chat) throw fail(404, 'Not found');
+        await ready();
+        await telegramWebhook(await readRaw(req), req.headers['x-telegram-bot-api-secret-token']);
+        return send(200, { ok: true });
+      }
       const m = /^(\/api\/(?:accounts|snapshots))\/([\d-]+)$/.exec(url);
       const key = `${method} ${m ? m[1] + (m[1].endsWith('accounts') ? '/:id' : '/:date') : url}`;
       const handler = routes[key] || authed[key];
@@ -333,11 +398,18 @@ function createApp(env = process.env) {
     }
   });
   server.on('close', () => db.close());
+  // Tells Telegram where to deliver the owner's replies.
+  server.connectChat = async () => {
+    if (!chat || !secure) return;
+    await telegram('setWebhook', { url: APP_URL + '/api/telegram', secret_token: hookSecret, allowed_updates: ['message'] });
+  };
   return server;
 }
 
 module.exports = { createApp };
 if (require.main === module) {
   const port = process.env.PORT || 3000;
-  createApp().listen(port, () => console.log('Моите пари: http://localhost:' + port));
+  const app = createApp();
+  app.listen(port, () => console.log('Моите пари: http://localhost:' + port));
+  app.connectChat().catch(() => {});
 }
