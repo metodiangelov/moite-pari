@@ -1,5 +1,5 @@
 'use strict';
-let accounts=[],snaps=[],editing=null,me=null,mode='login',resetToken='',guest=false,guestId=0;
+let accounts=[],snaps=[],editing=null,me=null,mode='login',resetToken='',guest=false,guestId=0,canMail=false;
 const $=id=>document.getElementById(id);
 const eur=n=>new Intl.NumberFormat('bg-BG',{style:'currency',currency:'EUR'}).format(n);
 const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
@@ -9,7 +9,8 @@ const total=()=>Math.round(accounts.reduce((s,a)=>s+inEur(a),0)*100)/100;
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const bgDate=s=>String(s||'').split('-').reverse().join('.');
 const days=s=>Math.floor((Date.parse(today())-Date.parse(s))/864e5);
-const parse=s=>{let t=String(s).replace(/[\s€]/g,'');if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');return t===''?NaN:Number(t)};
+// "7.500" and "1.234,56" use dots for thousands; "7.5" is a decimal.
+const parse=s=>{let t=String(s).replace(/[\s€]/g,'');if(t.includes(',')||/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'').replace(',','.');return t===''?NaN:Number(t)};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 let st;const say=t=>{clearTimeout(st);$('status').textContent=t||'';if(t)st=setTimeout(()=>$('status').textContent='',4000)};
 const ICONS={'Банка':'🏦','Брой':'💶','Инвестиции':'📈','Крипто':'🪙','Друго':'💼'};
@@ -21,10 +22,11 @@ async function api(method,url,body){
   return data;
 }
 async function startGuest(){
-  const {freeLimit}=await api('GET','/api/config');
-  guest=true;me={freeLimit};accounts=[];snaps=[];showApp();render();
+  const {freeLimit,mail}=await api('GET','/api/config');
+  canMail=mail;guest=true;me={freeLimit};accounts=[];snaps=[];showApp();render();
 }
 function showApp(){
+  $('listHint').textContent='Натисни върху сума, за да я смениш. '+(guest?'Като гост нищо не се запазва.':'Записва се автоматично.');
   $('auth').hidden=true;$('app').hidden=false;
   $('guestBar').hidden=!guest;$('profile').hidden=guest;
 }
@@ -78,11 +80,11 @@ function render(){
       const row=el('div',null,'acc'),left=el('div');
       left.append(el('div',a.name,'name'),el('div',a.type+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
       const old=days(a.updated);
-      left.append(el('div',old>30?'⚠ от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut'));
+      left.append(el('div',old>30?'⚠ не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut'));
       const inp=el('input',null,'money');inp.value=num(a.balance);inp.inputMode='decimal';inp.setAttribute('aria-label','Салдо на '+a.name);
       inp.onkeydown=e=>{if(e.key==='Enter')inp.blur()};
       inp.onchange=()=>{const v=parse(inp.value);if(!isFinite(v)){say('Невалидна сума.');inp.value=num(a.balance);return}say('');inp.blur();act('PUT','/api/accounts/'+a.id,{...a,balance:v},'Записано ✓')};
-      const ed=el('button','✏️');ed.setAttribute('aria-label','Редакция на '+a.name);ed.onclick=()=>openEd(a);
+      const ed=el('button','✏️');ed.setAttribute('aria-label','Редактирай '+a.name);ed.onclick=()=>openEd(a);
       row.append(el('div',ICONS[a.type]||'💼','ico'),left,inp,ed);
       const conf=el('button','✓ Още е вярно','sm');conf.onclick=()=>{conf.blur();act('PUT','/api/accounts/'+a.id,a,'Записано ✓')};
       if(old>30)left.append(conf);
@@ -112,7 +114,7 @@ function render(){
 
 function chart(data){
   const box=$('chart');box.replaceChildren();$('tip').textContent='';
-  if(data.length<2){box.append(el('p','Записвай сумата веднъж в месеца и тук ще видиш как расте.','mut'));return}
+  if(data.length<2){box.append(el('p','Бутонът записва общата сума с днешна дата. Записвай я веднъж в месеца: след втория запис тук ще има графика.','mut'));return}
   const NS='http://www.w3.org/2000/svg',W=Math.max(box.clientWidth,300),H=200;
   const S=(t,at)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);return e};
   const svg=S('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Обща сума във времето'});
@@ -135,12 +137,12 @@ function chart(data){
 }
 
 const form=$('form'),F=form.elements;
-const rateVis=()=>{$('rateL').hidden=F.cur.value==='EUR'};
+const rateVis=()=>{$('rateL').hidden=F.cur.value==='EUR';$('rateText').textContent='Колко евро е 1 '+F.cur.value+'?'};
 F.cur.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
   if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=num(a.balance);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
-  $('edTitle').textContent=a?'Редакция на сметка':'Нова сметка';
+  $('edTitle').textContent=a?'Редактиране на сметка':'Нова сметка';
   $('del').hidden=!a;$('del').textContent='Изтрий сметката';delete $('del').dataset.sure;
   rateVis();$('editor').showModal();F['name'].focus();
 }
@@ -148,7 +150,7 @@ $('addBtn').onclick=()=>openEd();
 $('cancel').onclick=()=>{$('editor').close()};
 form.onsubmit=async e=>{
   e.preventDefault();
-  const balance=parse(F.balance.value),cur=F.cur.value,rate=cur==='EUR'?null:parse(F.rate.value);
+  const balance=parse(F.balance.value),cur=F.cur.value,rate=cur==='EUR'?null:Number(F.rate.value.trim().replace(',','.'));
   $('ferr').textContent='';
   if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
   if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}
@@ -175,7 +177,7 @@ function show(m){
   $('emailL').hidden=m==='reset';f.email.disabled=m==='reset';
   $('passL').hidden=m==='forgot';f.password.disabled=m==='forgot';
   f.password.autocomplete=m==='login'?'current-password':'new-password';
-  $('toRegister').hidden=m==='register';$('toLogin').hidden=m==='login';$('toForgot').hidden=m!=='login';
+  $('toRegister').hidden=m==='register';$('toLogin').hidden=m==='login';$('toForgot').hidden=m!=='login'||!canMail;
 }
 $('toRegister').onclick=()=>show('register');$('toLogin').onclick=()=>show('login');$('toForgot').onclick=()=>show('forgot');
 $('guestRegister').onclick=()=>show('register');$('guestLogin').onclick=()=>show('login');

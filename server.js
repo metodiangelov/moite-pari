@@ -131,7 +131,7 @@ function createApp(env = process.env) {
   }
 
   const routes = {
-    'GET /api/config': () => ({ freeLimit: FREE_LIMIT }),
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       const { email, password } = credentials(body);

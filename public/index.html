@@ -21,14 +21,15 @@
     <p id="authErr" class="warn" role="alert"></p>
     <div class="row"><button class="link" id="toRegister">Нямаш профил? Регистрирай се</button><button class="link" id="toLogin">Имам профил</button><button class="link" id="toForgot">Забравена парола</button><button class="link" id="toGuest">← Назад без регистрация</button></div>
   </section>
-  <p style="text-align:center" class="mut"><a href="/privacy">Поверителност</a></p>
+  <p style="text-align:center" class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
 </main>
 <main id="app" hidden>
+<div class="top"><h1>✨ Моите пари</h1><button id="hideBtn">🙈 Скрий сумите</button></div>
+<p class="mut">Запиши колко пари имаш по банки, в брой и в инвестиции и виж общата сума в евро. Приложението не се свързва с банката ти: сумите въвеждаш ти.</p>
 <div id="guestBar" class="card guest" hidden>
-  <div><b>Пробваш като гост.</b> <span class="mut">Данните изчезват при презареждане. Регистрирай се, за да се запазят.</span></div>
+  <div><b>Пробваш като гост.</b> <span class="mut">Всичко изчезва, ако презаредиш или затвориш страницата. Регистрирай се, за да се запази. Ако влезеш в стар профил, въведеното сега няма да се прехвърли.</span></div>
   <div class="row"><button id="guestRegister" class="pri">Регистрация</button><button id="guestLogin">Вход</button></div>
 </div>
-<div class="top"><h1>✨ Моите пари</h1><button id="hideBtn">🙈 Скрий сумите</button></div>
 
 <section class="card heroCard">
   <div class="mut">Имаш общо</div>
@@ -38,7 +39,7 @@
 
 <section class="card">
   <div class="top"><h2>Моите сметки</h2><button id="addBtn" class="pri">＋ Добави</button></div>
-  <div class="mut">Натисни върху сума, за да я смениш. Записва се само.</div>
+  <div class="mut" id="listHint"></div>
   <div id="list"></div>
 </section>
 
@@ -48,8 +49,8 @@
     <label>Име<input name="name" required maxlength="60" placeholder="напр. ДСК разплащателна"></label>
     <label>Вид<select name="type"><option>Банка</option><option>Брой</option><option>Инвестиции</option><option>Крипто</option><option>Друго</option></select></label>
     <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option></select></label>
-    <label>Салдо<input name="balance" required inputmode="decimal" value="0"></label>
-    <label id="rateL" hidden>1 единица = ? EUR<input name="rate" inputmode="decimal"></label>
+    <label>Сума<input name="balance" required inputmode="decimal" value="0"></label>
+    <label id="rateL" hidden><span id="rateText"></span><input name="rate" inputmode="decimal"></label>
     <div class="row" style="grid-column:1/-1"><button class="pri">Запази</button><button type="button" id="cancel">Отказ</button><button type="button" id="del" class="del" hidden>Изтрий сметката</button></div>
   </form>
   <p id="ferr" class="warn" role="alert"></p>
@@ -72,7 +73,7 @@
     <button id="logout">Изход</button><button id="delMe" class="del">Изтрий профила</button>
   </div>
   <form id="delForm" hidden><label>Потвърди с паролата си<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button class="del">Изтрий всичко завинаги</button></div></form>
-  <p class="mut"><a href="/privacy">Поверителност</a></p>
+  <p class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
 </section>
 </main>
 <script src="/app.js"></script>
