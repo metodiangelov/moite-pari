@@ -34,7 +34,7 @@ async function fakeTurso(t) {
 }
 
 async function start(env = {}) {
-  const server = createApp({ DB_PATH: ':memory:', CAPTCHA_BITS: '4', ...env });
+  const server = createApp({ DB_PATH: ':memory:', CAPTCHA_BITS: '4', RATES_URL: 'off', ...env });
   await new Promise(ok => server.listen(0, ok));
   const base = 'http://127.0.0.1:' + server.address().port;
   const client = () => {
@@ -211,4 +211,23 @@ test('revolut: the user reports a payment and only the owner can activate the pl
   assert.ok((await me()).until);
   await command(42, '/free ' + user.email);
   assert.equal((await me()).plan, 'free');
+});
+
+test('goal is private, and currency rates come from the ECB feed', async t => {
+  const ecb = require('node:http').createServer((req, res) => res.end("<Cube time='2026-12-10'><Cube currency='USD' rate='1.25'/></Cube>"));
+  await new Promise(ok => ecb.listen(0, ok));
+  const { server, client } = await start({ RATES_URL: 'http://127.0.0.1:' + ecb.address().port });
+  t.after(() => { server.close(); ecb.close(); ecb.closeAllConnections(); });
+  const a = client(), b = client();
+  await a('POST', '/api/register', user);
+  await b('POST', '/api/register', { ...user, email: 'other@example.test' });
+  assert.equal((await a('PUT', '/api/goal', { target: 0 })).status, 400);
+  assert.equal((await a('PUT', '/api/goal', { name: 'Кола', target: 5000, due: '2027-12-31' })).status, 200);
+  await a('POST', '/api/accounts', { ...acc, cur: 'USD', rate: 99 });
+  const mine = (await a('GET', '/api/state')).data;
+  assert.equal(mine.accounts[0].rate, 0.8);
+  assert.equal(mine.goal.target, 5000);
+  assert.equal((await b('GET', '/api/state')).data.goal, null);
+  await a('DELETE', '/api/goal');
+  assert.equal((await a('GET', '/api/state')).data.goal, null);
 });

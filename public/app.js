@@ -1,5 +1,5 @@
 'use strict';
-let accounts=[],snaps=[],editing=null,me=null,mode='login',resetToken='',guest=false,guestId=0,canMail=false;
+let goal=null,rates={date:null,rates:{}},accounts=[],snaps=[],editing=null,me=null,mode='login',resetToken='',guest=false,guestId=0,canMail=false;
 const $=id=>document.getElementById(id);
 const eur=n=>new Intl.NumberFormat('bg-BG',{style:'currency',currency:'EUR'}).format(n);
 const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
@@ -23,7 +23,8 @@ async function api(method,url,body){
 }
 async function startGuest(){
   const {freeLimit,mail}=await api('GET','/api/config');
-  canMail=mail;guest=true;me={freeLimit};accounts=[];snaps=[];showApp();render();
+  canMail=mail;guest=true;me={freeLimit};accounts=[];snaps=[];goal=null;showApp();render();
+  try{rates=await api('GET','/api/rates')}catch{}
 }
 function showApp(){
   $('listHint').textContent='Натисни върху сума, за да я смениш. '+(guest?'Като гост нищо не се запазва.':'Записва се автоматично.');
@@ -34,7 +35,8 @@ function showApp(){
 // Guest changes live only in this page's memory, so a refresh clears them.
 function guestAct(method,url,body,done,onError){
   const [,,kind,id]=url.split('/');
-  if(kind==='accounts'){
+  if(kind==='goal')goal=method==='PUT'?body:null;
+  else if(kind==='accounts'){
     if(method==='POST'){
       if(accounts.length>=me.freeLimit){(onError||say)('Безплатният план е до '+me.freeLimit+' сметки.');return false}
       accounts.push({...body,id:++guestId,updated:today()});
@@ -50,11 +52,12 @@ function guestAct(method,url,body,done,onError){
 async function keepGuestData(){
   for(const a of accounts)await api('POST','/api/accounts',a);
   if(snaps.length&&accounts.length)await api('POST','/api/snapshots',{});
+  if(goal)await api('PUT','/api/goal',goal);
 }
 async function load(){
   try{me=await api('GET','/api/state')}catch(e){if(e.status===401)return startGuest();say(e.message);return}
   guest=false;
-  accounts=me.accounts;snaps=me.snapshots;
+  accounts=me.accounts;snaps=me.snapshots;goal=me.goal;rates=me.rates||{date:null,rates:{}};
   showApp();
   const pro=me.user.plan==='pro';
   $('who').textContent=me.user.email+' · '+(pro?'Pro план'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):'Безплатен план (до '+me.freeLimit+' сметки)');
@@ -74,8 +77,11 @@ async function act(method,url,body,done,onError){
 function render(){
   const t=total(),sorted=[...snaps].sort((a,b)=>a.date.localeCompare(b.date));
   $('total').textContent=eur(t);
-  const prev=[...sorted].reverse().find(s=>s.date<today());
-  $('delta').textContent=prev?'Спрямо '+bgDate(prev.date)+': '+(t>=prev.total?'+':'')+eur(t-prev.total):'';
+  // The change for the month: against the last record before this month, otherwise the last earlier one.
+  const past=[...sorted].reverse(),prev=past.find(s=>s.date<today().slice(0,8)+'01')||past.find(s=>s.date<today());
+  const change=prev?t-prev.total:0;
+  $('delta').textContent=prev?(change>0?'▲ +':change<0?'▼ ':'')+eur(change)+(prev.total>0?' ('+(change>0?'+':'')+num(change/prev.total*100)+'%)':'')+' спрямо '+bgDate(prev.date):'';
+  goalView(t);
 
   const list=$('list');
   if(!list.contains(document.activeElement)){
@@ -98,13 +104,9 @@ function render(){
     });
   }
 
-  const by={};accounts.forEach(a=>by[a.type]=(by[a.type]||0)+inEur(a));
-  const bars=$('bars');bars.replaceChildren();
-  const max=Math.max(...Object.values(by),1);
-  Object.entries(by).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>{
-    const r=el('div',null,'bar'),track=el('div'),i=el('i');i.style.width=(v/max*100)+'%';track.append(i);
-    r.append(el('span',(ICONS[k]||'💼')+' '+k),el('span',eur(v)+' · '+Math.round(v/t*100)+'%'),track);r.title=k+': '+eur(v);bars.append(r);
-  });
+  pie(t);
+  const used=[...new Set(accounts.map(a=>a.cur))].filter(c=>rates.rates[c]);
+  $('ratesNote').textContent=used.length?'Курсове на ЕЦБ към '+bgDate(rates.date)+': '+used.map(c=>'1 '+c+' = '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(rates.rates[c])+' €').join(', '):'';
 
   const body=$('hist');body.replaceChildren();
   [...sorted].reverse().forEach(s=>{
@@ -116,6 +118,65 @@ function render(){
   });
   chart(sorted);
 }
+
+const SVG='http://www.w3.org/2000/svg';
+const shape=(t,at)=>{const e=document.createElementNS(SVG,t);for(const k in at)e.setAttribute(k,at[k]);return e};
+// Each kind keeps its own colour, whatever its share is.
+const KIND_CLASS={'Банка':'k1','Брой':'k2','Инвестиции':'k3','Крипто':'k4','Друго':'k5'};
+function pie(t){
+  const box=$('pie');box.replaceChildren();
+  const by={};accounts.forEach(a=>by[a.type]=(by[a.type]||0)+inEur(a));
+  const parts=Object.entries(by).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]),sum=parts.reduce((s,x)=>s+x[1],0);
+  if(!sum){box.append(el('p','Добави сметка и тук ще видиш къде са парите.','mut'));return}
+  const svg=shape('svg',{viewBox:'0 0 120 120',role:'img','aria-label':'Разпределение по вид'}),legend=el('ul',null,'legend'),mid=el('div',null,'pie-mid');
+  const pick=(k,v)=>{mid.replaceChildren(el('span',k,'mut'),el('b',Math.round(v/sum*100)+'%'))};
+  let from=0;
+  parts.forEach(([k,v])=>{
+    const share=v/sum*100,gap=parts.length>1?.7:0;
+    const seg=shape('circle',{cx:60,cy:60,r:46,fill:'none','stroke-width':20,pathLength:100,'stroke-dasharray':Math.max(share-gap,.4)+' '+(100-Math.max(share-gap,.4)),'stroke-dashoffset':-from,transform:'rotate(-90 60 60)',class:KIND_CLASS[k]||'k5'});
+    seg.onpointerenter=seg.onclick=()=>pick(k,v);svg.append(seg);from+=share;
+    const li=el('li'),dot=el('i',null,KIND_CLASS[k]||'k5');
+    li.append(dot,el('span',(ICONS[k]||'💼')+' '+k),el('b',eur(v)),el('span',Math.round(v/sum*100)+'%','mut'));
+    li.onpointerenter=li.onclick=()=>pick(k,v);legend.append(li);
+  });
+  pick(...parts[0]);
+  const ring=el('div',null,'ring');ring.append(svg,mid);box.append(ring,legend);
+}
+
+function goalView(t){
+  const body=$('goalBody');body.replaceChildren();
+  $('goalBtn').textContent=goal?'✏️ Промени':'Постави цел';
+  $('goalTitle').textContent=goal&&goal.name?goal.name:'Цел';
+  if(!goal){body.append(el('p','Напиши колко искаш да събереш и виж колко ти остава.','mut'));return}
+  const share=Math.max(0,Math.min(100,t/goal.target*100)),left=goal.target-t;
+  const track=el('div',null,'progress'),fill=el('i');fill.style.width=share+'%';track.append(fill);
+  track.setAttribute('role','progressbar');track.setAttribute('aria-valuenow',Math.round(share));track.setAttribute('aria-valuemin',0);track.setAttribute('aria-valuemax',100);
+  const line=el('div',null,'top money');line.append(el('span',eur(t)+' от '+eur(goal.target)),el('b',Math.floor(share)+'%'));
+  let text;
+  if(left<=0)text='🎉 Постигна целта!';
+  else{
+    text='Остават '+eur(left);
+    if(goal.due){
+      const d=(Date.parse(goal.due)-Date.parse(today()))/864e5;
+      text+=d>0?' · по '+eur(left/Math.max(1,Math.ceil(d/30.44)))+' на месец до '+bgDate(goal.due):' · срокът '+bgDate(goal.due)+' мина';
+    }
+  }
+  body.append(line,track,el('div',text,'mut money'));
+}
+const goalForm=$('goalForm'),G=goalForm.elements;
+$('goalBtn').onclick=()=>{
+  goalForm.reset();$('gerr').textContent='';$('goalDel').hidden=!goal;
+  if(goal){G['name'].value=goal.name||'';G.target.value=num(goal.target);G.due.value=goal.due||''}
+  $('goalEditor').showModal();G.target.focus();
+};
+$('goalCancel').onclick=()=>$('goalEditor').close();
+goalForm.onsubmit=async e=>{
+  e.preventDefault();$('gerr').textContent='';
+  const target=parse(G.target.value);
+  if(!(target>0)){$('gerr').textContent='Въведи сума за целта.';return}
+  if(await act('PUT','/api/goal',{name:G['name'].value.trim(),target,due:G.due.value||null},'Целта е записана ✓',m=>$('gerr').textContent=m))$('goalEditor').close();
+};
+$('goalDel').onclick=async()=>{if(await act('DELETE','/api/goal'))$('goalEditor').close()};
 
 function chart(data){
   const box=$('chart');box.replaceChildren();$('tip').textContent='';
@@ -142,7 +203,12 @@ function chart(data){
 }
 
 const form=$('form'),F=form.elements;
-const rateVis=()=>{$('rateL').hidden=F.cur.value==='EUR';$('rateText').textContent='Колко евро е 1 '+F.cur.value+'?'};
+// With a rate from the ECB there is nothing to type; the field stays for the days when it cannot be reached.
+const rateVis=()=>{
+  const cur=F.cur.value,auto=rates.rates[cur];
+  $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е 1 '+cur+'?';
+  $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?'1 '+cur+' = '+String(auto).replace('.',',')+' € (курс на ЕЦБ, обновява се сам)':'';
+};
 F.cur.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
@@ -155,7 +221,7 @@ $('addBtn').onclick=()=>openEd();
 $('cancel').onclick=()=>{$('editor').close()};
 form.onsubmit=async e=>{
   e.preventDefault();
-  const balance=parse(F.balance.value),cur=F.cur.value,rate=cur==='EUR'?null:Number(F.rate.value.trim().replace(',','.'));
+  const balance=parse(F.balance.value),cur=F.cur.value,rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
   $('ferr').textContent='';
   if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
   if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}

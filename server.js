@@ -49,6 +49,7 @@ function createApp(env = process.env) {
     'CREATE TABLE IF NOT EXISTS snapshots(user_id INTEGER NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY(user_id, date))',
     'CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, last INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, owner INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS goals(user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, target REAL NOT NULL, due TEXT)',
     'CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value TEXT NOT NULL)',
   ];
   let schema;
@@ -147,7 +148,48 @@ function createApp(env = process.env) {
     return { name, type: b.type, cur: b.cur, balance, rate };
   }
 
+  // Reference rates of the European Central Bank: how many euro one unit is worth. Cached, and nothing about users is sent.
+  const RATES_URL = env.RATES_URL || 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
+  let ratesCache = null, ratesUntil = 0;
+  async function getRates() {
+    if (RATES_URL === 'off' || Date.now() < ratesUntil) return ratesCache;
+    ratesUntil = Date.now() + 10 * 60e3; // after a failure, try again no sooner than this
+    try {
+      const r = await fetch(RATES_URL, { signal: AbortSignal.timeout(4000) });
+      const xml = r.ok ? await r.text() : '';
+      const rates = {};
+      for (const cur of CURRENCIES) {
+        const perEuro = Number(new RegExp(`currency=['"]${cur}['"]\\s+rate=['"]([\\d.]+)['"]`).exec(xml)?.[1]);
+        if (perEuro > 0) rates[cur] = Math.round(1e6 / perEuro) / 1e6;
+      }
+      const date = /time=['"](\d{4}-\d\d-\d\d)['"]/.exec(xml)?.[1];
+      if (date && Object.keys(rates).length) { ratesCache = { date, rates }; ratesUntil = Date.now() + 6 * 3600e3; }
+    } catch { console.error('ECB rates unavailable'); }
+    return ratesCache;
+  }
+  const withRate = async body => {
+    const rate = (await getRates())?.rates[body.cur];
+    return rate ? { ...body, rate } : body;
+  };
+  async function refreshRates(userId) {
+    const latest = await getRates();
+    for (const [cur, rate] of Object.entries(latest?.rates || {})) {
+      await run('UPDATE accounts SET rate=? WHERE user_id=? AND cur=? AND rate<>?', rate, userId, cur, rate);
+    }
+  }
+
+  function goalInput(b) {
+    const name = String(b.name || '').trim().slice(0, 60);
+    const target = Number(b.target);
+    const due = b.due ? String(b.due) : null;
+    if (!(target > 0 && target <= 1e12)) throw fail(400, 'Въведи сума за целта.');
+    if (due && !(/^\d{4}-\d\d-\d\d$/.test(due) && !Number.isNaN(Date.parse(due)))) throw fail(400, 'Невалидна дата.');
+    return { name, target, due };
+  }
+
   const state = async u => ({
+    rates: (await refreshRates(u.id), await getRates()),
+    goal: await one('SELECT name,target,due FROM goals WHERE user_id=?', u.id) || null,
     user: { email: u.email, plan: u.plan, until: u.pro_until, portal: billing && Boolean(u.stripe_customer) && !u.pro_until }, billing: canBuy(u),
     revolut: revolut && { link: revolut, price: String(env.PRO_PRICE || '').trim() }, freeLimit: FREE_LIMIT,
     accounts: await all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
@@ -269,6 +311,7 @@ function createApp(env = process.env) {
       await run('UPDATE chats SET last=? WHERE id=?', Date.now(), id);
     },
     'GET /api/challenge': () => challenge(),
+    'GET /api/rates': async () => (await getRates()) || { date: null, rates: {} },
     'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP, paddle: selling ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
@@ -325,21 +368,28 @@ function createApp(env = process.env) {
 
   const authed = {
     'GET /api/state': ({ user }) => state(user),
+    'PUT /api/goal': async ({ user, body }) => {
+      const g = goalInput(body);
+      await run('INSERT INTO goals VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, target=excluded.target, due=excluded.due',
+        user.id, g.name, g.target, g.due);
+    },
+    'DELETE /api/goal': async ({ user }) => { await run('DELETE FROM goals WHERE user_id=?', user.id); },
     'POST /api/accounts': async ({ user, body }) => {
-      const a = accountInput(body);
+      const a = accountInput(await withRate(body));
       const r = await run(`INSERT INTO accounts(user_id,name,type,cur,balance,rate,updated) SELECT ?,?,?,?,?,?,?
         WHERE ? = 'pro' OR (SELECT COUNT(*) FROM accounts WHERE user_id=?) < ?`,
         user.id, a.name, a.type, a.cur, a.balance, a.rate, today(), user.plan, user.id, FREE_LIMIT);
       if (!r.changes) throw fail(402, `Безплатният план е до ${FREE_LIMIT} сметки.`);
     },
     'PUT /api/accounts/:id': async ({ user, body, id }) => {
-      const a = accountInput(body);
+      const a = accountInput(await withRate(body));
       const r = await run('UPDATE accounts SET name=?,type=?,cur=?,balance=?,rate=?,updated=? WHERE id=? AND user_id=?',
         a.name, a.type, a.cur, a.balance, a.rate, today(), id, user.id);
       if (!r.changes) throw fail(404, 'Няма такава сметка.');
     },
     'DELETE /api/accounts/:id': async ({ user, id }) => { await run('DELETE FROM accounts WHERE id=? AND user_id=?', id, user.id); },
     'POST /api/snapshots': async ({ user }) => {
+      await refreshRates(user.id);
       const rows = await all('SELECT cur,balance,rate FROM accounts WHERE user_id=?', user.id);
       if (!rows.length) throw fail(400, 'Първо добави сметка.');
       const total = Math.round(rows.reduce((s, a) => s + a.balance * (a.cur === 'EUR' ? 1 : a.rate), 0) * 100) / 100;
@@ -351,7 +401,7 @@ function createApp(env = process.env) {
       rateLimit('del:' + user.id);
       if (!(await checkPassword(String(body.password || ''), user.pass))) throw fail(401, 'Грешна парола.');
       if (user.plan === 'pro' && user.stripe_customer && !user.pro_until) throw fail(409, 'Първо прекрати абонамента от „Управление на абонамента“.');
-      for (const table of ['sessions', 'resets', 'accounts', 'snapshots']) await run(`DELETE FROM ${table} WHERE user_id=?`, user.id);
+      for (const table of ['sessions', 'resets', 'accounts', 'snapshots', 'goals']) await run(`DELETE FROM ${table} WHERE user_id=?`, user.id);
       await run('DELETE FROM users WHERE id=?', user.id);
       res.setHeader('Set-Cookie', cookie('', 0));
     },

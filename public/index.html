@@ -50,6 +50,22 @@
   <div class="mut money" id="delta"></div>
 </section>
 
+<section class="card" id="goalCard">
+  <div class="top"><h2>🎯 <span id="goalTitle">Цел</span></h2><button id="goalBtn">Постави цел</button></div>
+  <div id="goalBody"></div>
+</section>
+
+<dialog id="goalEditor">
+  <h2>Моята цел</h2>
+  <form id="goalForm">
+    <label>За какво (по желание)<input name="name" maxlength="60" placeholder="напр. Нова кола"></label>
+    <label>Сума в евро<input name="target" required inputmode="decimal"></label>
+    <label>До кога (по желание)<input name="due" type="date"></label>
+    <div class="row" style="grid-column:1/-1"><button class="pri">Запази</button><button type="button" id="goalCancel">Отказ</button><button type="button" id="goalDel" class="del" hidden>Махни целта</button></div>
+  </form>
+  <p id="gerr" class="warn" role="alert"></p>
+</dialog>
+
 <section class="card">
   <div class="top"><h2>Моите сметки</h2><button id="addBtn" class="pri">＋ Добави</button></div>
   <div class="mut" id="listHint"></div>
@@ -64,12 +80,13 @@
     <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option></select></label>
     <label>Сума<input name="balance" required inputmode="decimal" value="0"></label>
     <label id="rateL" hidden><span id="rateText"></span><input name="rate" inputmode="decimal"></label>
+    <p class="mut" id="rateAuto" hidden></p>
     <div class="row" style="grid-column:1/-1"><button class="pri">Запази</button><button type="button" id="cancel">Отказ</button><button type="button" id="del" class="del" hidden>Изтрий сметката</button></div>
   </form>
   <p id="ferr" class="warn" role="alert"></p>
 </dialog>
 
-<section class="card"><h2>Къде са парите</h2><div id="bars" class="money"></div></section>
+<section class="card"><h2>Къде са парите</h2><div id="pie" class="money"></div><p class="mut" id="ratesNote"></p></section>
 
 <section class="card">
   <div class="top"><h2>История</h2><button id="snapBtn" class="pri">📌 Запиши днешната сума</button></div>
