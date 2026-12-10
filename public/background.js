@@ -1,9 +1,9 @@
 'use strict';
 // Looping background video with a visitor-controlled strength. The choice is remembered in this browser.
 (()=>{
-  const MAX=60,KEY='bg_opacity';
+  const MAX=15,KEY='bg_opacity';
   const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let value=calm?0:25;
+  let value=calm?0:4;
   try{const s=localStorage.getItem(KEY);if(s!==null)value=Math.max(0,Math.min(MAX,Number(s)||0))}catch{}
   const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
   const video=make('video','bg');
