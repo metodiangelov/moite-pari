@@ -15,6 +15,9 @@ function createApp(env = process.env) {
   const APP_URL = (env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, '');
   const FREE_LIMIT = Number(env.FREE_LIMIT || 5);
   const secure = APP_URL.startsWith('https://');
+  // Values pasted into the hosting panel often carry a stray space or new line.
+  env = { ...env };
+  for (const k of Object.keys(env)) if (k.startsWith('PADDLE_')) env[k] = String(env[k]).trim();
   const billing = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_ID && env.PADDLE_WEBHOOK_SECRET && env.PADDLE_CLIENT_TOKEN);
   // Paddle's test mode accepts made-up cards, so while it is on only the owner's test profile can buy.
   const sandbox = String(env.PADDLE_CLIENT_TOKEN || '').startsWith('test_');

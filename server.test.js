@@ -111,7 +111,7 @@ test('paddle: sandbox checkout is for the test profile and only signed events ch
     });
   });
   await new Promise(ok => api.listen(0, ok));
-  const { server, base, client } = await start({ PADDLE_API_KEY: 'k', PADDLE_PRICE_ID: 'pri_x', PADDLE_WEBHOOK_SECRET: secret,
+  const { server, base, client } = await start({ PADDLE_API_KEY: 'k', PADDLE_PRICE_ID: 'pri_x', PADDLE_WEBHOOK_SECRET: ` ${secret}\n`,
     PADDLE_CLIENT_TOKEN: 'test_x', PADDLE_TEST_EMAIL: user.email, PADDLE_API: 'http://127.0.0.1:' + api.address().port });
   t.after(() => { server.close(); api.close(); api.closeAllConnections(); });
   const a = client(), other = client();
