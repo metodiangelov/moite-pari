@@ -36,14 +36,15 @@
 `wide`: за хоризонтално видео. На `privacy` прозорчето излиза само ако добавиш
 `<script src="/help.js"></script>` в `public/privacy.html`.
 
-## Плащания (Stripe)
-1. Създай продукт с месечна цена и копирай Price ID.
-2. Добави webhook към `APP_URL/api/stripe-webhook` със събития:
-   `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`.
-3. Включи Customer Portal в настройките на Stripe.
-4. Провери всичко в тестов режим, преди да минеш на реални ключове.
+## Плащания (Paddle)
+Първо в тестовия профил (sandbox-vendors.paddle.com):
+1. Catalog: продукт "Pro" с абонаментна цена. Копирай Price ID (`pri_...`).
+2. Checkout settings: Default payment link = `APP_URL/pay`.
+3. Developer tools, Authentication: API key и client-side token (`test_...`).
+4. Developer tools, Notifications: `APP_URL/api/paddle-webhook` за всички `subscription.*` събития. Копирай secret key.
+5. Задай променливите от `.env.example`, `PADDLE_TEST_EMAIL` е имейлът на твоя профил.
 
-Преди плащане от клиенти ти трябват и общи условия; страницата за поверителност е чернова.
+Преди истински ключове: одобрен домейн в Paddle, цени, общи условия и правила за връщане на пари на сайта.
 
 ## Планове
 Безплатен: до `FREE_LIMIT` сметки. Pro: без ограничение.

@@ -246,4 +246,4 @@ $('delForm').onsubmit=async e=>{
   try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});location.href='/'}catch(err){say(err.message)}
 };
 if(location.hash.startsWith('#reset=')){resetToken=location.hash.slice(7);show('reset')}
-else{load();if(location.hash==='#paid')say('Благодарим! Pro планът се активира след секунди.')}
+else{load();if(location.hash==='#paid')say('Благодарим! Pro планът се активира след секунди.');setTimeout(load,8000)}

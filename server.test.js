@@ -100,24 +100,40 @@ test(name + ': validation, CSRF header, login, plan limit, account deletion', as
 });
 }
 
-test('stripe webhook accepts only signed events', async t => {
-  const secret = 'whsec_test';
-  const { server, base, client } = await start({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_PRICE_ID: 'price_x', STRIPE_WEBHOOK_SECRET: secret });
-  t.after(() => server.close());
-  const a = client();
+test('paddle: sandbox checkout is for the test profile and only signed events change the plan', async t => {
+  const secret = 'pdl_test';
+  let sub = { status: 'active', customer_id: 'ctm_1' };
+  let created;
+  const api = require('node:http').createServer((req, res) => {
+    let raw = ''; req.on('data', c => raw += c); req.on('end', () => {
+      if (req.method === 'POST') { created = JSON.parse(raw); sub.custom_data = created.custom_data; return res.end('{"data":{"checkout":{"url":"https://example.test/pay?_ptxn=txn_1"}}}'); }
+      res.end(JSON.stringify({ data: sub }));
+    });
+  });
+  await new Promise(ok => api.listen(0, ok));
+  const { server, base, client } = await start({ PADDLE_API_KEY: 'k', PADDLE_PRICE_ID: 'pri_x', PADDLE_WEBHOOK_SECRET: secret,
+    PADDLE_CLIENT_TOKEN: 'test_x', PADDLE_TEST_EMAIL: user.email, PADDLE_API: 'http://127.0.0.1:' + api.address().port });
+  t.after(() => { server.close(); api.close(); api.closeAllConnections(); });
+  const a = client(), other = client();
   await a('POST', '/api/register', user);
-  const hook = async (event, key) => {
-    const body = JSON.stringify(event), ts = Math.floor(Date.now() / 1000);
-    const sig = crypto.createHmac('sha256', key).update(`${ts}.${body}`).digest('hex');
-    return (await fetch(base + '/api/stripe-webhook', { method: 'POST', headers: { 'stripe-signature': `t=${ts},v1=${sig}` }, body })).status;
+  await other('POST', '/api/register', { ...user, email: 'other@example.test' });
+  assert.equal((await other('POST', '/api/checkout', {})).status, 503);
+  assert.equal((await a('POST', '/api/checkout', {})).data.url, 'https://example.test/pay?_ptxn=txn_1');
+  const hook = async key => {
+    const body = JSON.stringify({ event_type: 'subscription.updated', data: { id: 'sub_1' } }), ts = Math.floor(Date.now() / 1000);
+    const h1 = crypto.createHmac('sha256', key).update(`${ts}:${body}`).digest('hex');
+    return (await fetch(base + '/api/paddle-webhook', { method: 'POST', headers: { 'paddle-signature': `ts=${ts};h1=${h1}` }, body })).status;
   };
-  const paid = { type: 'checkout.session.completed', data: { object: { payment_status: 'paid', customer: 'cus_1', client_reference_id: '1' } } };
-  assert.equal(await hook(paid, 'wrong'), 400);
-  assert.equal((await a('GET', '/api/state')).data.user.plan, 'free');
-  assert.equal(await hook(paid, secret), 200);
-  assert.equal((await a('GET', '/api/state')).data.user.plan, 'pro');
-  await hook({ type: 'customer.subscription.deleted', data: { object: { customer: 'cus_1' } } }, secret);
-  assert.equal((await a('GET', '/api/state')).data.user.plan, 'free');
+  const plan = async () => (await a('GET', '/api/state')).data.user.plan;
+  assert.equal(await hook('wrong'), 400);
+  assert.equal(await plan(), 'free');
+  assert.equal(await hook(secret), 200);
+  assert.equal(await plan(), 'pro');
+  sub.status = 'canceled';
+  await hook(secret);
+  assert.equal(await plan(), 'free');
+  assert.match((await fetch(base + '/pay')).headers.get('content-security-policy'), /paddle/);
+  assert.doesNotMatch((await fetch(base + '/')).headers.get('content-security-policy'), /paddle/);
 });
 
 test('HEAD requests from uptime monitors succeed', async t => {

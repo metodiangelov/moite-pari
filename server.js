@@ -15,7 +15,10 @@ function createApp(env = process.env) {
   const APP_URL = (env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, '');
   const FREE_LIMIT = Number(env.FREE_LIMIT || 5);
   const secure = APP_URL.startsWith('https://');
-  const billing = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET);
+  const billing = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_ID && env.PADDLE_WEBHOOK_SECRET && env.PADDLE_CLIENT_TOKEN);
+  // Paddle's test mode accepts made-up cards, so while it is on only the owner's test profile can buy.
+  const sandbox = String(env.PADDLE_CLIENT_TOKEN || '').startsWith('test_');
+  const canBuy = u => billing && (!sandbox || u.email === String(env.PADDLE_TEST_EMAIL || '').trim().toLowerCase());
   const mail = Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
 
   const chat = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
@@ -127,35 +130,39 @@ function createApp(env = process.env) {
   }
 
   const state = async u => ({
-    user: { email: u.email, plan: u.plan }, billing, freeLimit: FREE_LIMIT,
+    user: { email: u.email, plan: u.plan }, billing: canBuy(u), freeLimit: FREE_LIMIT,
     accounts: await all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
     snapshots: await all('SELECT date,total FROM snapshots WHERE user_id=? ORDER BY date', u.id),
   });
 
-  async function stripe(endpoint, params) {
-    const r = await fetch('https://api.stripe.com/v1/' + endpoint, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(params),
-    });
-    const data = await r.json();
-    if (!r.ok) { console.error('Stripe:', data.error?.message); throw fail(502, 'Плащането не е достъпно в момента.'); }
-    return data;
+  async function paddle(method, endpoint, params) {
+    const base = env.PADDLE_API || (sandbox ? 'https://sandbox-api.paddle.com' : 'https://api.paddle.com');
+    const r = await fetch(base + endpoint, {
+      method, headers: { Authorization: 'Bearer ' + env.PADDLE_API_KEY, 'Content-Type': 'application/json' },
+      body: params && JSON.stringify(params), signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    const data = await r?.json().catch(() => null);
+    if (!r?.ok) { console.error('Paddle', endpoint, r?.status ?? 'unreachable', data?.error?.code); throw fail(502, 'Плащането не е достъпно в момента.'); }
+    return data.data;
   }
+  const signUser = id => crypto.createHmac('sha256', env.PADDLE_WEBHOOK_SECRET).update('user:' + id).digest('hex');
 
-  async function stripeWebhook(raw, header) {
-    const pairs = String(header || '').split(',').map(p => p.split('='));
-    const t = pairs.find(p => p[0] === 't')?.[1];
-    const expected = crypto.createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${t}.${raw}`).digest();
-    const valid = pairs.some(([k, v]) => k === 'v1' && v?.length === 64 && crypto.timingSafeEqual(Buffer.from(v, 'hex'), expected));
-    if (!valid || !(Math.abs(Date.now() / 1000 - Number(t)) < 300)) throw fail(400, 'Невалиден подпис.');
-    const { type, data } = JSON.parse(raw);
-    const o = data.object;
-    if (type === 'checkout.session.completed' && o.payment_status === 'paid') {
-      await run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", o.customer, Number(o.client_reference_id));
-    } else if (type === 'customer.subscription.updated' || type === 'customer.subscription.deleted') {
-      const active = type !== 'customer.subscription.deleted' && ['active', 'trialing', 'past_due'].includes(o.status);
-      await run('UPDATE users SET plan=? WHERE stripe_customer=?', active ? 'pro' : 'free', o.customer);
+  async function paddleWebhook(raw, header) {
+    const parts = String(header || '').split(';').map(p => p.split('='));
+    const ts = parts.find(p => p[0] === 'ts')?.[1];
+    const expected = crypto.createHmac('sha256', env.PADDLE_WEBHOOK_SECRET).update(`${ts}:${raw}`).digest('hex');
+    const valid = parts.some(([k, v]) => k === 'h1' && sha(String(v)) === sha(expected));
+    if (!valid || !(Math.abs(Date.now() / 1000 - Number(ts)) < 300)) throw fail(400, 'Невалиден подпис.');
+    const { event_type, data } = JSON.parse(raw);
+    if (!String(event_type).startsWith('subscription.') || !/^sub_[a-z0-9]+$/.test(data?.id)) return;
+    // Events can arrive out of order, so ask Paddle how the subscription stands now.
+    const sub = await paddle('GET', '/subscriptions/' + data.id);
+    const { user_id, sig } = sub.custom_data || {};
+    if (!user_id || sig !== signUser(user_id)) return;
+    if (['active', 'trialing', 'past_due'].includes(sub.status)) {
+      await run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", sub.customer_id, Number(user_id));
+    } else {
+      await run("UPDATE users SET plan='free' WHERE id=? AND stripe_customer=?", Number(user_id), sub.customer_id);
     }
   }
 
@@ -215,7 +222,7 @@ function createApp(env = process.env) {
       await run('UPDATE chats SET last=? WHERE id=?', Date.now(), id);
     },
     'GET /api/challenge': () => challenge(),
-    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP }),
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP, paddle: billing ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       checkHuman(body);
@@ -302,25 +309,26 @@ function createApp(env = process.env) {
       res.setHeader('Set-Cookie', cookie('', 0));
     },
     'POST /api/checkout': async ({ user }) => {
-      if (!billing) throw fail(503, 'Плащанията още не са включени.');
+      if (!canBuy(user)) throw fail(503, 'Плащанията още не са включени.');
       if (user.plan === 'pro') throw fail(409, 'Вече си с Pro план.');
-      const s = await stripe('checkout/sessions', {
-        mode: 'subscription', 'line_items[0][price]': env.STRIPE_PRICE_ID, 'line_items[0][quantity]': '1',
-        client_reference_id: String(user.id), success_url: APP_URL + '/#paid', cancel_url: APP_URL + '/',
-        ...(user.stripe_customer ? { customer: user.stripe_customer } : { customer_email: user.email }),
+      // stripe_customer holds the Paddle customer id; the column keeps its first name.
+      const t = await paddle('POST', '/transactions', {
+        items: [{ price_id: env.PADDLE_PRICE_ID, quantity: 1 }],
+        custom_data: { user_id: String(user.id), sig: signUser(user.id) },
+        ...(user.stripe_customer && { customer_id: user.stripe_customer }),
       });
-      return { url: s.url };
+      return { url: t.checkout.url };
     },
     'POST /api/portal': async ({ user }) => {
       if (!billing || !user.stripe_customer) throw fail(503, 'Няма активен абонамент.');
-      const s = await stripe('billing_portal/sessions', { customer: user.stripe_customer, return_url: APP_URL + '/' });
-      return { url: s.url };
+      const s = await paddle('POST', `/customers/${user.stripe_customer}/portal-sessions`, {});
+      return { url: s.urls.general.overview };
     },
   };
 
   const files = {
     '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'], '/chat.js': ['chat.js', 'text/javascript'],
-    '/style.css': ['style.css', 'text/css'], '/privacy': ['privacy.html', 'text/html'],
+    '/style.css': ['style.css', 'text/css'], '/pay': ['pay.html', 'text/html'], '/pay.js': ['pay.js', 'text/javascript'], '/privacy': ['privacy.html', 'text/html'],
     '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };
   for (const name of ['favicon-16x16', 'favicon-32x32', 'favicon-48x48', 'apple-touch-icon', 'android-chrome-192x192', 'android-chrome-512x512']) {
@@ -355,13 +363,18 @@ function createApp(env = process.env) {
       }
       if (method === 'GET' && files[url]) {
         const [file, type] = files[url];
+        if (url === '/pay') {
+          // Only the payment page may load Paddle. Paddle checks which site opens it by the Referer.
+          res.setHeader('Content-Security-Policy', "default-src 'self' https://*.paddle.com; style-src 'self' 'unsafe-inline' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; frame-ancestors 'none'; base-uri 'none'");
+          res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        }
         res.writeHead(200, { 'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8' });
         return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
       }
-      if (url === '/api/stripe-webhook' && req.method === 'POST') {
+      if (url === '/api/paddle-webhook' && req.method === 'POST') {
         if (!billing) throw fail(404, 'Not found');
         await ready();
-        await stripeWebhook(await readRaw(req), req.headers['stripe-signature']);
+        await paddleWebhook(await readRaw(req), req.headers['paddle-signature']);
         return send(200, { ok: true });
       }
       if (url === '/api/telegram' && req.method === 'POST') {
