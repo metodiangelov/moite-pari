@@ -8,7 +8,7 @@ const COINS=['BTC','ETH','SOL','USDT'];
 const qty=(v,cur)=>COINS.includes(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):num(v);
 const parseAmount=(s,cur)=>{if(!COINS.includes(cur))return parse(s);const t=String(s).replace(/\s/g,'').replace(',','.');return t===''?NaN:Number(t)};
 const rateOf=a=>a.cur==='EUR'?1:Number(a.rate)||0;
-const inEur=a=>(a.type==='Дълг'?-1:1)*(Number(a.balance)||0)*rateOf(a);
+const inEur=a=>(Number(a.balance)||0)*rateOf(a);
 const total=()=>Math.round(accounts.reduce((s,a)=>s+inEur(a),0)*100)/100;
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const bgDate=s=>String(s||'').split('-').reverse().join('.');
@@ -17,7 +17,7 @@ const days=s=>Math.floor((Date.parse(today())-Date.parse(s))/864e5);
 const parse=s=>{let t=String(s).replace(/[\s€]/g,'');if(t.includes(',')||/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'').replace(',','.');return t===''?NaN:Number(t)};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 let st;const say=t=>{clearTimeout(st);$('status').textContent=t||'';if(t)st=setTimeout(()=>$('status').textContent='',4000)};
-const ICONS={'Банка':'🏦','Брой':'💶','Инвестиции':'📈','Крипто':'🪙','Друго':'💼','Дълг':'💳'};
+const ICONS={'Банка':'🏦','Брой':'💶','Инвестиции':'📈','Крипто':'🪙','Друго':'💼'};
 
 async function api(method,url,body){
   const r=await fetch(url,{method,headers:{'X-App':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -39,7 +39,6 @@ function showApp(){
 // Guest changes live only in this page's memory, so a refresh clears them.
 function guestAct(method,url,body,done,onError){
   const [,,kind,id]=url.split('/');
-  if(body&&body.type==='Дълг')body={...body,balance:Math.abs(body.balance)};
   if(kind==='goal')goal=method==='PUT'?body:null;
   else if(kind==='accounts'){
     if(method==='POST'){
@@ -94,7 +93,7 @@ function render(){
     if(!accounts.length)list.append(el('p','Още няма сметки. Натисни „Добави“.','mut'));
     [...accounts].sort((a,b)=>inEur(b)-inEur(a)).forEach(a=>{
       const row=el('div',null,'acc'),left=el('div');
-      left.append(el('div',a.name,'name'),el('div',(a.type==='Дълг'?'Дълг (минус)':a.type)+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
+      left.append(el('div',a.name,'name'),el('div',a.type+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
       const old=days(a.updated);
       left.append(el('div',old>30?'⚠ не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut'));
       const inp=el('input',null,'money');inp.value=qty(a.balance,a.cur);inp.inputMode='decimal';inp.setAttribute('aria-label','Салдо на '+a.name);
@@ -136,10 +135,7 @@ function pie(t){
   const box=$('pie');box.replaceChildren();
   const by={};accounts.forEach(a=>by[a.type]=(by[a.type]||0)+inEur(a));
   const parts=Object.entries(by).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]),sum=parts.reduce((s,x)=>s+x[1],0);
-  // Debts have no slice: they are listed under the chart.
-  const owed=accounts.filter(a=>a.type==='Дълг').reduce((s,a)=>s-inEur(a),0);
-  const debt=owed>0?el('p','💳 Дългове: '+eur(owed)+' (извадени от общата сума)','mut debt'):'';
-  if(!sum){box.append(debt||el('p','Добави сметка и тук ще видиш къде са парите.','mut'));return}
+  if(!sum){box.append(el('p','Добави сметка и тук ще видиш къде са парите.','mut'));return}
   const svg=shape('svg',{viewBox:'0 0 120 120',role:'img','aria-label':'Разпределение по вид'}),legend=el('ul',null,'legend'),mid=el('div',null,'pie-mid');
   const pick=(k,v)=>{mid.replaceChildren(el('span',k,'mut'),el('b',Math.round(v/sum*100)+'%'))};
   let from=0;
@@ -152,7 +148,7 @@ function pie(t){
     li.onpointerenter=li.onclick=()=>pick(k,v);legend.append(li);
   });
   pick(...parts[0]);
-  const ring=el('div',null,'ring');ring.append(svg,mid);box.append(ring,legend,debt);
+  const ring=el('div',null,'ring');ring.append(svg,mid);box.append(ring,legend);
 }
 
 function goalView(t){
@@ -198,7 +194,7 @@ function runway(t){
   const spend=getSpend(),input=$('spend');
   if(document.activeElement!==input)input.value=spend?num(spend):'';
   const out=$('runway');out.replaceChildren();
-  if(!spend||t<=0){out.append(el('p',spend?(accounts.some(a=>a.type==='Дълг')?'Дълговете са колкото парите или повече.':'Добави сметка, за да сметнем.'):'Напиши колко харчиш на месец.','mut'));return}
+  if(!spend||t<=0){out.append(el('p',spend?'Добави сметка, за да сметнем.':'Напиши колко харчиш на месец.','mut'));return}
   const span=v=>{const m=v/spend;return m>1200?'над 100 години':m>=24?num(Math.floor(m/12*10)/10)+' години':num(Math.floor(m*10)/10)+' месеца'};
   out.append(el('div',span(t),'big'));
   if(t/spend<=1200){const end=new Date();end.setDate(end.getDate()+Math.floor(t/spend*30.44));out.append(el('div','приблизително до '+new Intl.DateTimeFormat('bg-BG',{month:'long',year:'numeric'}).format(end),'mut'))}
@@ -278,13 +274,12 @@ const rateVis=()=>{
   const cur=F.cur.value,auto=rates.rates[cur];
   $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е 1 '+cur+'?';
   $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?'1 '+cur+' = '+String(auto).replace('.',',')+' € ('+(COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
-  const owe=F.type.value==='Дълг';
-  $('amountText').textContent=COINS.includes(cur)?'Колко '+cur+(owe?' дължиш':' имаш'):owe?'Колко дължиш':'Сума';
+  $('amountText').textContent=COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
   F.balance.placeholder=COINS.includes(cur)?'напр. 0,015':'0,00';
 };
 // Tapping a filled amount selects it, so the new one is typed straight over it.
 F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
-F.cur.onchange=F.type.onchange=rateVis;
+F.cur.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
   if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=qty(a.balance,a.cur);F.rate.value=a.rate?String(a.rate).replace('.',','):''}

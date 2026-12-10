@@ -272,15 +272,23 @@ test('password can be changed from the profile', async t => {
   assert.equal((await client()('POST', '/api/login', { ...user, password: 'New-password-2' })).status, 200);
 });
 
-test('a debt is subtracted from the total', async t => {
-  const { server, client } = await start();
-  t.after(() => server.close());
-  const a = client();
+test('debts saved before the kind was removed stay subtracted', async t => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mp-'));
+  const DB_PATH = path.join(dir, 'db.sqlite');
+  const first = await start({ DB_PATH });
+  const a = first.client();
   await a('POST', '/api/register', user);
-  await a('POST', '/api/accounts', { name: 'Банка', type: 'Банка', cur: 'EUR', balance: 1000 });
-  await a('POST', '/api/accounts', { name: 'Кредит', type: 'Дълг', cur: 'EUR', balance: -300 });
-  await a('POST', '/api/snapshots', {});
-  const mine = (await a('GET', '/api/state')).data;
-  assert.equal(mine.accounts.find(x => x.type === 'Дълг').balance, 300);
-  assert.equal(mine.snapshots[0].total, 700);
+  await a('POST', '/api/accounts', { name: 'Кредит', type: 'Друго', cur: 'EUR', balance: 300 });
+  first.server.close();
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(DB_PATH);
+  db.exec("UPDATE accounts SET type='Дълг'");
+  db.close();
+  const second = await start({ DB_PATH });
+  t.after(() => { second.server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const b = second.client();
+  await b('POST', '/api/login', user);
+  const [acc1] = (await b('GET', '/api/state')).data.accounts;
+  assert.deepEqual([acc1.type, acc1.balance], ['Друго', -300]);
 });

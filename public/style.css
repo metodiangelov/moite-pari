@@ -118,4 +118,3 @@ circle.k1,circle.k2,circle.k3,circle.k4,circle.k5{background:none}
 #toTop[hidden]{display:none}
 body[data-screen=app] :is(.bgc,.help),body[data-screen=guest] :is(.bgc,.help){bottom:calc(74px + env(safe-area-inset-bottom))}
 body[data-screen=app] #status,body[data-screen=guest] #status{bottom:calc(132px + env(safe-area-inset-bottom))}
-.debt{width:100%;margin:0;text-align:center}
