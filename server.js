@@ -12,7 +12,25 @@ const CURRENCIES = [...FIAT, ...COINS];
 const SESSION_MS = 30 * 864e5;
 const HELP = JSON.parse(fs.readFileSync(path.join(__dirname, 'help.json'), 'utf8'));
 
+const youtubeId = url => /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/.exec(url || '')?.[1];
+
 function createApp(env = process.env) {
+  // Preview pictures of the help videos. The server fetches them, so a visitor's browser does not touch YouTube
+  // before pressing play. Only the videos listed in help.json can be asked for.
+  const help = env.HELP_JSON ? JSON.parse(env.HELP_JSON) : HELP;
+  const THUMB_URL = env.THUMB_URL || 'https://i.ytimg.com/vi';
+  const listed = new Set(help.map(v => youtubeId(v.url)).filter(Boolean));
+  const thumbs = new Map();
+  async function thumbnail(id) {
+    if (!thumbs.has(id)) {
+      // oar2 is the upright picture of a Short; ordinary videos only have hqdefault.
+      for (const name of ['oar2', 'hqdefault']) {
+        const r = await fetch(`${THUMB_URL}/${id}/${name}.jpg`, { signal: AbortSignal.timeout(4000) }).catch(() => null);
+        if (r?.ok) { thumbs.set(id, Buffer.from(await r.arrayBuffer())); break; }
+      }
+    }
+    return thumbs.get(id);
+  }
   const DB_PATH = env.DB_PATH || path.join(__dirname, 'data.db');
   const APP_URL = (env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, '');
   const FREE_LIMIT = Number(env.FREE_LIMIT || 5);
@@ -335,7 +353,7 @@ function createApp(env = process.env) {
     },
     'GET /api/challenge': () => challenge(),
     'GET /api/rates': async () => getRates(),
-    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP, paddle: selling ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help, paddle: selling ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       checkHuman(body);
@@ -485,6 +503,13 @@ function createApp(env = process.env) {
           ...(range && { 'Content-Range': `bytes ${start}-${end}/${video.length}` }),
         });
         return res.end(video.subarray(start, end + 1));
+      }
+      const thumb = method === 'GET' && /^\/thumb\/([\w-]{11})\.jpg$/.exec(url)?.[1];
+      if (thumb && listed.has(thumb)) {
+        const image = await thumbnail(thumb);
+        if (!image) return send(404, { error: 'Not found' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+        return res.end(image);
       }
       if (method === 'GET' && files[url]) {
         const [file, type] = files[url];

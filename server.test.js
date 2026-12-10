@@ -245,3 +245,15 @@ test('crypto amounts are priced from the public price list', async t => {
   assert.equal(mine.accounts[0].balance, 0.015);
   assert.equal(mine.rates.rates.ETH, undefined);
 });
+
+test('video previews are served from our side, only for listed videos', async t => {
+  const yt = require('node:http').createServer((req, res) => { res.statusCode = req.url.endsWith('oar2.jpg') ? 404 : 200; res.end('jpg'); });
+  await new Promise(ok => yt.listen(0, ok));
+  const { server } = await start({ THUMB_URL: 'http://127.0.0.1:' + yt.address().port, HELP_JSON: JSON.stringify([{ url: 'https://youtube.com/shorts/abcdefghijk' }]) });
+  t.after(() => { server.close(); yt.close(); yt.closeAllConnections(); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const ok = await fetch(base + '/thumb/abcdefghijk.jpg');
+  assert.equal(ok.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await ok.text(), 'jpg');
+  assert.equal((await fetch(base + '/thumb/zzzzzzzzzzz.jpg')).status, 404);
+});
