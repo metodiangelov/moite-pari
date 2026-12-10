@@ -17,7 +17,8 @@ const days=s=>Math.floor((Date.parse(today())-Date.parse(s))/864e5);
 const parse=s=>{let t=String(s).replace(/[\s€]/g,'');if(t.includes(',')||/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'').replace(',','.');return t===''?NaN:Number(t)};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 let st;const say=t=>{clearTimeout(st);$('status').textContent=t||'';if(t)st=setTimeout(()=>$('status').textContent='',4000)};
-const ICONS={'Банка':'🏦','Брой':'💶','Инвестиции':'📈','Крипто':'🪙','Друго':'💼'};
+const ICONS={'Банка':'landmark','Брой':'banknote','Инвестиции':'trending-up','Крипто':'bitcoin','Друго':'briefcase'};
+const kindIcon=type=>icon(ICONS[type]||'briefcase');
 
 async function api(method,url,body){
   const r=await fetch(url,{method,headers:{'X-App':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -102,12 +103,15 @@ function render(){
       const row=el('div',null,'acc'),left=el('div');
       left.append(el('div',a.name,'name'),el('div',a.type+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
       const old=days(a.updated);
-      left.append(el('div',old>30?'⚠ не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut'));
+      const stamp=el('div',old>30?'не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut');
+      if(old>30)stamp.prepend(icon('triangle-alert'));
+      left.append(stamp);
       const inp=el('input',null,'money');inp.value=qty(a.balance,a.cur);inp.inputMode='decimal';inp.setAttribute('aria-label','Салдо на '+a.name);
       inp.onkeydown=e=>{if(e.key==='Enter')inp.blur()};
       inp.onchange=()=>{const v=parseAmount(inp.value,a.cur);if(!isFinite(v)){say('Невалидна сума.');inp.value=qty(a.balance,a.cur);return}say('');inp.blur();act('PUT','/api/accounts/'+a.id,{...a,balance:v},'Записано ✓')};
-      const ed=el('button','✏️');ed.setAttribute('aria-label','Редактирай '+a.name);ed.onclick=()=>openEd(a);
-      row.append(el('div',ICONS[a.type]||'💼','ico'),left,inp,ed);
+      const ed=el('button');ed.append(icon('pencil'));ed.setAttribute('aria-label','Редактирай '+a.name);ed.onclick=()=>openEd(a);
+      const badge=el('div',null,'ico');badge.append(kindIcon(a.type));
+      row.append(badge,left,inp,ed);
       const conf=el('button','✓ Още е вярно','sm');conf.onclick=()=>{conf.blur();act('PUT','/api/accounts/'+a.id,a,'Записано ✓')};
       if(old>30)left.append(conf);
       if(a.cur!=='EUR')row.append(el('div','= '+eur(inEur(a)),'mut money eur'));
@@ -150,8 +154,8 @@ function pie(t){
     const share=v/sum*100,gap=parts.length>1?.7:0;
     const seg=shape('circle',{cx:60,cy:60,r:46,fill:'none','stroke-width':20,pathLength:100,'stroke-dasharray':Math.max(share-gap,.4)+' '+(100-Math.max(share-gap,.4)),'stroke-dashoffset':-from,transform:'rotate(-90 60 60)',class:KIND_CLASS[k]||'k5'});
     seg.onpointerenter=seg.onclick=()=>pick(k,v);svg.append(seg);from+=share;
-    const li=el('li'),dot=el('i',null,KIND_CLASS[k]||'k5');
-    li.append(dot,el('span',(ICONS[k]||'💼')+' '+k),el('b',eur(v)),el('span',Math.round(v/sum*100)+'%','mut'));
+    const li=el('li'),dot=el('i',null,KIND_CLASS[k]||'k5'),name=el('span',k);name.prepend(kindIcon(k));
+    li.append(dot,name,el('b',eur(v)),el('span',Math.round(v/sum*100)+'%','mut'));
     li.onpointerenter=li.onclick=()=>pick(k,v);legend.append(li);
   });
   pick(...parts[0]);
@@ -160,7 +164,7 @@ function pie(t){
 
 function goalView(t){
   const body=$('goalBody');body.replaceChildren();
-  $('goalBtn').textContent=goal?'✏️ Промени':'Постави цел';
+  if(goal)iconText($('goalBtn'),'pencil','Промени');else $('goalBtn').textContent='Постави цел';
   $('goalTitle').textContent=goal&&goal.name?goal.name:'Цел';
   if(!goal){body.append(el('p','Напиши колко искаш да събереш и виж колко ти остава.','mut'));return}
   const share=Math.max(0,Math.min(100,t/goal.target*100)),left=goal.target-t;
@@ -168,7 +172,7 @@ function goalView(t){
   track.setAttribute('role','progressbar');track.setAttribute('aria-valuenow',Math.round(share));track.setAttribute('aria-valuemin',0);track.setAttribute('aria-valuemax',100);
   const line=el('div',null,'top money');line.append(el('span',eur(t)+' от '+eur(goal.target)),el('b',Math.floor(share)+'%'));
   let text;
-  if(left<=0)text='🎉 Постигна целта!';
+  if(left<=0)text='Постигна целта!';
   else{
     text='Остават '+eur(left);
     if(goal.due){
@@ -213,25 +217,26 @@ $('spend').onchange=()=>{
   if(!guest)try{localStorage.setItem(spendKey(),guestSpend)}catch(e){}
   $('spend').blur();runway(total());
 };
+const badgeIcon=shape=>{const s=el('span',null,'badge-ico');s.append(icon(shape));return s};
 function badges(t,sorted){
   const months=new Set(sorted.map(s=>s.date.slice(0,7))).size,kinds=new Set(accounts.filter(a=>inEur(a)>0).map(a=>a.type)).size;
   const part=goal?t/goal.target:0;
   const list=[
-    ['🌱','Първа стъпка','Добави сметка',accounts.length>0],
-    ['📌','Първи запис','Запиши общата сума',months>0],
-    ['🧺','Не всичко в една кошница','Пари в 3 различни вида',kinds>=3],
-    ['🎯','С цел','Постави си цел',!!goal],
-    ['🗓️','Постоянство','Записи в 3 различни месеца',months>=3],
-    ['🔥','Половин година','Записи в 6 различни месеца',months>=6],
-    ['📈','Нагоре','Повече пари от първия запис',months>1&&t>sorted[0].total],
-    ['⛰️','Наполовина','50% от целта',part>=.5],
-    ['🏆','Успех','Постигни целта',part>=1],
+    ['sprout','Първа стъпка','Добави сметка',accounts.length>0],
+    ['pin','Първи запис','Запиши общата сума',months>0],
+    ['shopping-basket','Не всичко в една кошница','Пари в 3 различни вида',kinds>=3],
+    ['target','С цел','Постави си цел',!!goal],
+    ['calendar-days','Постоянство','Записи в 3 различни месеца',months>=3],
+    ['flame','Половин година','Записи в 6 различни месеца',months>=6],
+    ['trending-up','Нагоре','Повече пари от първия запис',months>1&&t>sorted[0].total],
+    ['mountain','Наполовина','50% от целта',part>=.5],
+    ['trophy','Успех','Постигни целта',part>=1],
   ];
   $('badgeCount').textContent=list.filter(b=>b[3]).length+' от '+list.length;
   const box=$('badges');box.replaceChildren();
-  list.forEach(([icon,name,how,done])=>{
+  list.forEach(([shape,name,how,done])=>{
     const li=el('li',null,done?'done':'');
-    li.append(el('span',icon,'badge-ico'),el('b',name),el('span',done?'Спечелено ✓':how,'mut'));box.append(li);
+    li.append(badgeIcon(shape),el('b',name),el('span',done?'Спечелено ✓':how,'mut'));box.append(li);
   });
 }
 $('remindNow').onclick=()=>$('snapBtn').click();
@@ -308,7 +313,7 @@ form.onsubmit=async e=>{
 };
 $('del').onclick=async()=>{const b=$('del');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Натисни пак за изтриване';return}if(await act('DELETE','/api/accounts/'+editing.id))$('editor').close()};
 $('snapBtn').onclick=()=>act('POST','/api/snapshots',{},'Сумата за днес е записана ✓');
-$('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');$('hideBtn').textContent=h?'👀 Покажи сумите':'🙈 Скрий сумите'};
+$('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');iconText($('hideBtn'),h?'eye':'eye-off',h?'Покажи сумите':'Скрий сумите')};
 $('copyBtn').onclick=async()=>{
   const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
   const csv=['Име;Вид;Валута;Салдо;В EUR;Обновена',...accounts.map(a=>[q(a.name),q(a.type),q(a.cur),qty(a.balance,a.cur),num(inEur(a)),a.updated].join(';'))].join('\n');
@@ -361,7 +366,7 @@ function strength(){
 $('authForm').elements.password.oninput=strength;
 $('eye').onclick=()=>{
   const i=$('authForm').elements.password,shown=i.type==='password';
-  i.type=shown?'text':'password';$('eye').textContent=shown?'🙈':'👁️';$('eye').setAttribute('aria-label',shown?'Скрий паролата':'Покажи паролата');
+  i.type=shown?'text':'password';$('eye').replaceChildren(icon(shown?'eye-off':'eye'));$('eye').setAttribute('aria-label',shown?'Скрий паролата':'Покажи паролата');
 };
 $('tabRegister').onclick=()=>show('register');$('tabLogin').onclick=()=>show('login');$('toLogin').onclick=()=>show('login');$('toForgot').onclick=()=>show('forgot');
 $('guestRegister').onclick=$('guestRegister2').onclick=()=>show('register');$('guestLogin').onclick=$('guestLogin2').onclick=()=>show('login');
@@ -396,8 +401,8 @@ async function awaitPro(){
   for(let i=0;i<20;i++){
     await load();
     if(guest)return;
-    if(me.user.plan==='pro')return say('🎉 Pro планът е активен. Благодарим!');
-    say('⏳ Плащането е прието. Активираме Pro…');
+    if(me.user.plan==='pro')return say('Pro планът е активен. Благодарим!');
+    say('Плащането е прието. Активираме Pro…');
     await new Promise(r=>setTimeout(r,2000));
   }
   say('Активирането се бави. Презареди след малко или ни пиши в чата.');
@@ -419,33 +424,6 @@ $('delForm').onsubmit=async e=>{
   e.preventDefault();$('delErr').textContent='';
   try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});try{localStorage.removeItem(spendKey())}catch(e){}location.href='/'}catch(err){$('delErr').textContent=err.message}
 };
-// Profile icons: shapes from Lucide (lucide.dev, ISC licence), drawn here so nothing is loaded from elsewhere.
-const LUCIDE={
-  'user':'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2|M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
-  'log-out':'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4|M16 17l5-5-5-5|M21 12H9',
-  'crown':'M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z|M5 21h14',
-  'check':'M20 6 9 17l-5-5',
-  'copy':'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2|M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
-  'external-link':'M15 3h6v6|M10 14 21 3|M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
-  'database':'M21 5c0 1.66-4 3-9 3S3 6.66 3 5s4-3 9-3 9 1.34 9 3|M3 5v14a9 3 0 0 0 18 0V5|M3 12a9 3 0 0 0 18 0',
-  'sheet':'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2|M3 9h18|M3 15h18|M9 9v12|M15 9v12',
-  'download':'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4|M7 10l5 5 5-5|M12 15V3',
-  'shield':'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z',
-  'key-round':'M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z|M17 7.5a1 1 0 1 1-1 0 1 1 0 1 1 1 0',
-  'chevron-down':'M6 9l6 6 6-6',
-  'eye':'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0|M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  'eye-off':'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49|M14.084 14.158a3 3 0 0 1-4.242-4.242|M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143|M2 2l20 20',
-  'triangle-alert':'M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3|M12 9v4|M12 17h.01',
-  'trash-2':'M3 6h18|M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6|M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2|M10 11v6|M14 11v6',
-  'smartphone':'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2|M12 18h.01'
-};
-function icon(name){
-  const svg=shape('svg',{viewBox:'0 0 24 24',class:'icon','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'});
-  LUCIDE[name].split('|').forEach(d=>svg.append(shape('path',{d})));
-  return svg;
-}
-document.querySelectorAll('[data-icon]').forEach(e=>e.replaceWith(icon(e.dataset.icon)));
-
 // Password change: folded away until asked for.
 const passForm=$('passForm'),newPass=passForm.elements.password;
 const peek=(b,shown)=>{const i=b.previousElementSibling;i.type=shown?'text':'password';b.replaceChildren(icon(shown?'eye-off':'eye'));b.setAttribute('aria-label',shown?'Скрий паролата':'Покажи паролата')};

@@ -483,7 +483,7 @@ function createApp(env = process.env) {
   };
 
   const files = {
-    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'], '/chat.js': ['chat.js', 'text/javascript'],
+    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/icons.js': ['icons.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'], '/chat.js': ['chat.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css'], '/pay': ['pay.html', 'text/html'], '/pay.js': ['pay.js', 'text/javascript'], '/privacy': ['privacy.html', 'text/html'],
     '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };

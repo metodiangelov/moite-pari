@@ -12,7 +12,7 @@
   const slow=setTimeout(failed,20000);
   const onEvent=({name})=>{
     if(name==='checkout.loaded'){clearTimeout(slow);say('Попълни данните в прозореца за плащане.');$('again').hidden=true}
-    if(name==='checkout.completed'){$('testCard').hidden=true;say('✅ Благодарим! Връщаме те в приложението…',true)}
+    if(name==='checkout.completed'){$('testCard').hidden=true;say('Благодарим! Връщаме те в приложението…',true)}
     if(name==='checkout.closed'){say('Затвори прозореца. Нищо не е платено, ако не си потвърдил.');$('again').hidden=false}
     if(name==='checkout.error'){clearTimeout(slow);failed()}
   };

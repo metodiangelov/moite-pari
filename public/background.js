@@ -8,7 +8,8 @@
   const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
   const video=make('video','bg');
   video.muted=true;video.loop=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-hidden','true');
-  const box=make('div','bgc'),panel=make('div','bgc-panel'),slider=make('input'),label=make('span','mut'),toggle=make('button','','🎞️ Фон');
+  const box=make('div','bgc'),panel=make('div','bgc-panel'),slider=make('input'),label=make('span','mut'),toggle=make('button');
+  iconText(toggle,'film','Фон');
   slider.type='range';slider.min=0;slider.max=MAX;slider.setAttribute('aria-label','Сила на фоновото видео');
   toggle.type='button';toggle.setAttribute('aria-expanded','false');panel.hidden=true;
   const open=on=>{panel.hidden=!on;toggle.setAttribute('aria-expanded',String(on))};

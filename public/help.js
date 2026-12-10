@@ -36,10 +36,11 @@
     if (watching) box.append(player(intro, title));
     else {
       const play = button('help-play', '', 'Пусни: ' + title, () => { watching = true; drawIntro(); });
-      play.append(picture(intro), make('span', 'help-icon', '▶'));
+      play.append(picture(intro), playIcon());
       box.append(play);
     }
-    card.append(make('h2', '', '👋 Нов си тук?'), make('p', 'mut', title), box,
+    const hello = make('h2'); iconText(hello, 'hand', 'Нов си тук?');
+    card.append(hello, make('p', 'mut', title), box,
       button('link', watching ? 'Затвори видеото' : 'Пропусни', 'Скрий видеото', () => {
         skipped = true; try { localStorage.setItem('intro_seen', '1'); } catch { /* shown again next time */ } drawIntro(); draw();
       }));
@@ -60,6 +61,8 @@
     return img;
   };
 
+  const playIcon = () => { const s = make('span', 'help-icon'); s.append(icon('play')); return s; };
+
   function draw() {
     root.replaceChildren();
     const own = videos.filter(v => v.screen === screen());
@@ -67,7 +70,11 @@
     // The corner stays out of the way while the card on top is showing.
     root.hidden = !list.length || !card.hidden;
     if (root.hidden) return;
-    if (minimized) return root.append(button('help-fab pri', '▶', 'Покажи видео помощта', () => toggle(false)));
+    if (minimized) {
+      const fab = button('help-fab pri', '', 'Покажи видео помощта', () => toggle(false));
+      fab.append(icon('play'));
+      return root.append(fab);
+    }
     const v = list[index % list.length], title = v.title || 'Как се ползва';
     const bar = make('div', 'help-bar');
     if (list.length > 1) bar.append(button('', `${(index % list.length) + 1}/${list.length} ›`, 'Следващо видео', () => { index++; playing = false; draw(); }));
@@ -78,7 +85,7 @@
     } else {
       // Nothing is loaded from YouTube until the visitor presses play.
       const play = button('help-play', '', 'Пусни: ' + title, () => { playing = true; draw(); });
-      play.append(picture(v), make('span', 'help-icon', '▶'), make('span', '', title));
+      play.append(picture(v), playIcon(), make('span', '', title));
       box.append(play);
     }
     root.append(bar, box);

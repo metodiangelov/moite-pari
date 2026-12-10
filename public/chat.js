@@ -5,13 +5,15 @@
   let config;try{config=await get('/api/config')}catch{return}
   if(!config.chat)return;
   const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
-  const toggle=make('button','','💬 Чат'),panel=make('div','chat'),list=make('div','chat-list'),note=make('p','warn'),form=make('form'),input=make('input'),trap=make('input','trap'),send=make('button','pri','➤');
+  const toggle=make('button'),panel=make('div','chat'),list=make('div','chat-list'),note=make('p','warn'),form=make('form'),input=make('input'),trap=make('input','trap'),send=make('button','pri');
+  iconText(toggle,'message-circle','Чат');send.append(icon('send'));
   toggle.type='button';toggle.setAttribute('aria-expanded','false');panel.hidden=true;
   input.maxLength=1000;input.placeholder='Напиши съобщение…';input.setAttribute('aria-label','Съобщение');input.autocomplete='off';
   trap.name='website';trap.tabIndex=-1;trap.autocomplete='off';trap.setAttribute('aria-hidden','true');
   send.setAttribute('aria-label','Изпрати');
   form.append(input,trap,send);
-  const head=make('div','chat-head'),min=make('button','','Минимизирай ▾');
+  const head=make('div','chat-head'),min=make('button','','Минимизирай');
+  min.append(icon('chevron-down'));
   min.type='button';head.append(make('b','','Пиши ни'),min);
   panel.append(head,make('span','mut','Отговаряме, щом можем. Не пиши пароли и банкови данни.'),list,note,form);
   const box=document.querySelector('.bgc');box.insertBefore(panel,box.firstChild);box.append(toggle);
@@ -24,7 +26,7 @@
       const answers=messages.filter(m=>!m.mine).length;
       list.replaceChildren(...messages.map(m=>make('div',m.mine?'msg mine':'msg',m.text)));
       if(!panel.hidden){seen=answers;list.scrollTop=list.scrollHeight;try{localStorage.setItem('chat_seen',seen)}catch{}}
-      toggle.textContent=answers>seen?'💬 Нов отговор':'💬 Чат';
+      iconText(toggle,'message-circle',answers>seen?'Нов отговор':'Чат');
     }catch{}
     // Look for answers often while the window is open, rarely while it is closed.
     if(started||!panel.hidden)timer=setTimeout(load,panel.hidden?30000:5000);
