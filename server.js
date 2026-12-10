@@ -155,13 +155,19 @@ function createApp(env = process.env) {
     const ts = parts.find(p => p[0] === 'ts')?.[1];
     const expected = crypto.createHmac('sha256', env.PADDLE_WEBHOOK_SECRET).update(`${ts}:${raw}`).digest('hex');
     const valid = parts.some(([k, v]) => k === 'h1' && sha(String(v)) === sha(expected));
-    if (!valid || !(Math.abs(Date.now() / 1000 - Number(ts)) < 300)) throw fail(400, 'Невалиден подпис.');
+    // No age limit: a repeated old event is harmless, because the state is read from Paddle below.
+    if (!valid) {
+      const why = !ts ? 'липсва подпис от Paddle' : !env.PADDLE_WEBHOOK_SECRET.startsWith('pdl_ntfset_')
+        ? 'PADDLE_WEBHOOK_SECRET в Render не започва с pdl_ntfset_' : 'PADDLE_WEBHOOK_SECRET в Render е от друг ключ или е непълен';
+      console.error('Paddle webhook:', why);
+      throw fail(400, `Невалиден подпис: ${why}.`);
+    }
     const { event_type, data } = JSON.parse(raw);
     if (!String(event_type).startsWith('subscription.') || !/^sub_[a-z0-9]+$/.test(data?.id)) return;
     // Events can arrive out of order, so ask Paddle how the subscription stands now.
     const sub = await paddle('GET', '/subscriptions/' + data.id);
     const { user_id, sig } = sub.custom_data || {};
-    if (!user_id || sig !== signUser(user_id)) return;
+    if (!user_id || sig !== signUser(user_id)) return console.error('Paddle webhook: subscription without a matching profile', data.id);
     if (['active', 'trialing', 'past_due'].includes(sub.status)) {
       await run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", sub.customer_id, Number(user_id));
     } else {
