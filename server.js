@@ -3,7 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
+const database = require('./db');
 
 const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF'];
@@ -17,22 +17,25 @@ function createApp(env = process.env) {
   const billing = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET);
   const mail = Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
 
-  const db = new DatabaseSync(DB_PATH);
-  db.exec(`
-    PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
-      plan TEXT NOT NULL DEFAULT 'free', stripe_customer TEXT, created TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS resets(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL, type TEXT NOT NULL, cur TEXT NOT NULL, balance REAL NOT NULL, rate REAL, updated TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS snapshots(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      date TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY(user_id, date));
-  `);
+  const remote = Boolean(env.TURSO_DATABASE_URL && env.TURSO_AUTH_TOKEN);
+  // The free Render plan erases local files, so refuse to run there without the online database.
+  if (env.RENDER && !remote && !env.DB_PATH) throw new Error('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
+  const db = remote ? database.turso(env.TURSO_DATABASE_URL, env.TURSO_AUTH_TOKEN) : database.local(DB_PATH);
+  const { one, all, run } = db;
 
-  const one = (sql, ...a) => db.prepare(sql).get(...a);
-  const all = (sql, ...a) => db.prepare(sql).all(...a);
-  const run = (sql, ...a) => db.prepare(sql).run(...a);
+  const SCHEMA = [
+    `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
+      plan TEXT NOT NULL DEFAULT 'free', stripe_customer TEXT, created TEXT NOT NULL)`,
+    'CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS resets(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL)',
+    `CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+      name TEXT NOT NULL, type TEXT NOT NULL, cur TEXT NOT NULL, balance REAL NOT NULL, rate REAL, updated TEXT NOT NULL)`,
+    'CREATE INDEX IF NOT EXISTS accounts_user ON accounts(user_id)',
+    'CREATE TABLE IF NOT EXISTS snapshots(user_id INTEGER NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY(user_id, date))',
+  ];
+  let schema;
+  const ready = () => schema ||= (async () => { for (const sql of SCHEMA) await run(sql); })()
+    .catch(e => { schema = null; throw e; });
   const sha = s => crypto.createHash('sha256').update(s).digest('hex');
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: env.TZ_NAME || 'Europe/Sofia' }).format(new Date());
 
@@ -57,14 +60,14 @@ function createApp(env = process.env) {
 
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const cookie = (value, maxAge) => `sid=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
-  function startSession(res, userId) {
+  async function startSession(res, userId) {
     const token = crypto.randomBytes(32).toString('hex');
-    run('DELETE FROM sessions WHERE expires < ?', Date.now());
-    run('INSERT INTO sessions VALUES (?,?,?)', sha(token), userId, Date.now() + SESSION_MS);
+    await run('DELETE FROM sessions WHERE expires < ?', Date.now());
+    await run('INSERT INTO sessions VALUES (?,?,?)', sha(token), userId, Date.now() + SESSION_MS);
     res.setHeader('Set-Cookie', cookie(token, SESSION_MS / 1000));
   }
   const sessionToken = req => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
-  function currentUser(req) {
+  async function currentUser(req) {
     const t = sessionToken(req);
     return t && one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', sha(t), Date.now());
   }
@@ -97,10 +100,10 @@ function createApp(env = process.env) {
     return { name, type: b.type, cur: b.cur, balance, rate };
   }
 
-  const state = u => ({
+  const state = async u => ({
     user: { email: u.email, plan: u.plan }, billing, freeLimit: FREE_LIMIT,
-    accounts: all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
-    snapshots: all('SELECT date,total FROM snapshots WHERE user_id=? ORDER BY date', u.id),
+    accounts: await all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
+    snapshots: await all('SELECT date,total FROM snapshots WHERE user_id=? ORDER BY date', u.id),
   });
 
   async function stripe(endpoint, params) {
@@ -114,7 +117,7 @@ function createApp(env = process.env) {
     return data;
   }
 
-  function stripeWebhook(raw, header) {
+  async function stripeWebhook(raw, header) {
     const pairs = String(header || '').split(',').map(p => p.split('='));
     const t = pairs.find(p => p[0] === 't')?.[1];
     const expected = crypto.createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${t}.${raw}`).digest();
@@ -123,10 +126,10 @@ function createApp(env = process.env) {
     const { type, data } = JSON.parse(raw);
     const o = data.object;
     if (type === 'checkout.session.completed' && o.payment_status === 'paid') {
-      run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", o.customer, Number(o.client_reference_id));
+      await run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", o.customer, Number(o.client_reference_id));
     } else if (type === 'customer.subscription.updated' || type === 'customer.subscription.deleted') {
       const active = type !== 'customer.subscription.deleted' && ['active', 'trialing', 'past_due'].includes(o.status);
-      run('UPDATE users SET plan=? WHERE stripe_customer=?', active ? 'pro' : 'free', o.customer);
+      await run('UPDATE users SET plan=? WHERE stripe_customer=?', active ? 'pro' : 'free', o.customer);
     }
   }
 
@@ -136,30 +139,30 @@ function createApp(env = process.env) {
       rateLimit('reg:' + ip);
       const { email, password } = credentials(body);
       const pass = await hashPassword(password);
-      if (one('SELECT 1 FROM users WHERE email=?', email)) throw fail(409, 'Вече има регистрация с този имейл.');
-      const { lastInsertRowid } = run('INSERT INTO users(email,pass,created) VALUES (?,?,?)', email, pass, today());
-      startSession(res, Number(lastInsertRowid));
+      const r = await run('INSERT OR IGNORE INTO users(email,pass,created) VALUES (?,?,?)', email, pass, today());
+      if (!r.changes) throw fail(409, 'Вече има регистрация с този имейл.');
+      await startSession(res, r.lastId);
     },
     'POST /api/login': async ({ body, res, ip }) => {
       const { email, password } = credentials(body);
       rateLimit('login:' + ip, 30); rateLimit('login:' + email);
-      const u = one('SELECT * FROM users WHERE email=?', email);
+      const u = await one('SELECT * FROM users WHERE email=?', email);
       if (!u || !(await checkPassword(password, u.pass))) throw fail(401, 'Грешен имейл или парола.');
-      startSession(res, u.id);
+      await startSession(res, u.id);
     },
-    'POST /api/logout': ({ req, res }) => {
+    'POST /api/logout': async ({ req, res }) => {
       const t = sessionToken(req);
-      if (t) run('DELETE FROM sessions WHERE token=?', sha(t));
+      if (t) await run('DELETE FROM sessions WHERE token=?', sha(t));
       res.setHeader('Set-Cookie', cookie('', 0));
     },
     'POST /api/forgot': async ({ body, ip }) => {
       rateLimit('forgot:' + ip, 5);
       if (!mail) throw fail(503, 'Изпращането на имейли не е настроено.');
-      const u = one('SELECT * FROM users WHERE email=?', String(body.email || '').trim().toLowerCase());
+      const u = await one('SELECT * FROM users WHERE email=?', String(body.email || '').trim().toLowerCase());
       if (!u) return; // the same answer, so that nobody can probe which emails exist
       const token = crypto.randomBytes(32).toString('hex');
-      run('DELETE FROM resets WHERE user_id=?', u.id);
-      run('INSERT INTO resets VALUES (?,?,?)', sha(token), u.id, Date.now() + 3600e3);
+      await run('DELETE FROM resets WHERE user_id=?', u.id);
+      await run('INSERT INTO resets VALUES (?,?,?)', sha(token), u.id, Date.now() + 3600e3);
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
@@ -173,45 +176,45 @@ function createApp(env = process.env) {
       const password = String(body.password || '');
       if (password.length < 8 || password.length > 200) throw fail(400, 'Паролата трябва да е поне 8 знака.');
       const pass = await hashPassword(password);
-      const row = one('SELECT * FROM resets WHERE token=? AND expires>?', sha(String(body.token || '')), Date.now());
+      const row = await one('SELECT * FROM resets WHERE token=? AND expires>?', sha(String(body.token || '')), Date.now());
       if (!row) throw fail(400, 'Връзката е невалидна или изтекла.');
-      run('UPDATE users SET pass=? WHERE id=?', pass, row.user_id);
-      run('DELETE FROM resets WHERE user_id=?', row.user_id);
-      run('DELETE FROM sessions WHERE user_id=?', row.user_id);
-      startSession(res, row.user_id);
+      await run('UPDATE users SET pass=? WHERE id=?', pass, row.user_id);
+      await run('DELETE FROM resets WHERE user_id=?', row.user_id);
+      await run('DELETE FROM sessions WHERE user_id=?', row.user_id);
+      await startSession(res, row.user_id);
     },
   };
 
   const authed = {
     'GET /api/state': ({ user }) => state(user),
-    'POST /api/accounts': ({ user, body }) => {
+    'POST /api/accounts': async ({ user, body }) => {
       const a = accountInput(body);
-      if (user.plan === 'free' && one('SELECT COUNT(*) n FROM accounts WHERE user_id=?', user.id).n >= FREE_LIMIT) {
-        throw fail(402, `Безплатният план е до ${FREE_LIMIT} сметки.`);
-      }
-      run('INSERT INTO accounts(user_id,name,type,cur,balance,rate,updated) VALUES (?,?,?,?,?,?,?)',
-        user.id, a.name, a.type, a.cur, a.balance, a.rate, today());
+      const r = await run(`INSERT INTO accounts(user_id,name,type,cur,balance,rate,updated) SELECT ?,?,?,?,?,?,?
+        WHERE ? = 'pro' OR (SELECT COUNT(*) FROM accounts WHERE user_id=?) < ?`,
+        user.id, a.name, a.type, a.cur, a.balance, a.rate, today(), user.plan, user.id, FREE_LIMIT);
+      if (!r.changes) throw fail(402, `Безплатният план е до ${FREE_LIMIT} сметки.`);
     },
-    'PUT /api/accounts/:id': ({ user, body, id }) => {
+    'PUT /api/accounts/:id': async ({ user, body, id }) => {
       const a = accountInput(body);
-      const r = run('UPDATE accounts SET name=?,type=?,cur=?,balance=?,rate=?,updated=? WHERE id=? AND user_id=?',
+      const r = await run('UPDATE accounts SET name=?,type=?,cur=?,balance=?,rate=?,updated=? WHERE id=? AND user_id=?',
         a.name, a.type, a.cur, a.balance, a.rate, today(), id, user.id);
       if (!r.changes) throw fail(404, 'Няма такава сметка.');
     },
-    'DELETE /api/accounts/:id': ({ user, id }) => { run('DELETE FROM accounts WHERE id=? AND user_id=?', id, user.id); },
-    'POST /api/snapshots': ({ user }) => {
-      const rows = all('SELECT cur,balance,rate FROM accounts WHERE user_id=?', user.id);
+    'DELETE /api/accounts/:id': async ({ user, id }) => { await run('DELETE FROM accounts WHERE id=? AND user_id=?', id, user.id); },
+    'POST /api/snapshots': async ({ user }) => {
+      const rows = await all('SELECT cur,balance,rate FROM accounts WHERE user_id=?', user.id);
       if (!rows.length) throw fail(400, 'Първо добави сметка.');
       const total = Math.round(rows.reduce((s, a) => s + a.balance * (a.cur === 'EUR' ? 1 : a.rate), 0) * 100) / 100;
-      run('INSERT INTO snapshots VALUES (?,?,?) ON CONFLICT(user_id,date) DO UPDATE SET total=excluded.total', user.id, today(), total);
+      await run('INSERT INTO snapshots VALUES (?,?,?) ON CONFLICT(user_id,date) DO UPDATE SET total=excluded.total', user.id, today(), total);
     },
-    'DELETE /api/snapshots/:date': ({ user, id }) => { run('DELETE FROM snapshots WHERE user_id=? AND date=?', user.id, id); },
-    'GET /api/export': ({ user }) => ({ email: user.email, ...state(user) }),
+    'DELETE /api/snapshots/:date': async ({ user, id }) => { await run('DELETE FROM snapshots WHERE user_id=? AND date=?', user.id, id); },
+    'GET /api/export': async ({ user }) => ({ email: user.email, ...(await state(user)) }),
     'POST /api/delete-me': async ({ user, body, res }) => {
       rateLimit('del:' + user.id);
       if (!(await checkPassword(String(body.password || ''), user.pass))) throw fail(401, 'Грешна парола.');
       if (user.plan === 'pro') throw fail(409, 'Първо прекрати абонамента от „Управление на абонамента“.');
-      run('DELETE FROM users WHERE id=?', user.id);
+      for (const table of ['sessions', 'resets', 'accounts', 'snapshots']) await run(`DELETE FROM ${table} WHERE user_id=?`, user.id);
+      await run('DELETE FROM users WHERE id=?', user.id);
       res.setHeader('Set-Cookie', cookie('', 0));
     },
     'POST /api/checkout': async ({ user }) => {
@@ -254,7 +257,8 @@ function createApp(env = process.env) {
       }
       if (url === '/api/stripe-webhook' && req.method === 'POST') {
         if (!billing) throw fail(404, 'Not found');
-        stripeWebhook(await readRaw(req), req.headers['stripe-signature']);
+        await ready();
+        await stripeWebhook(await readRaw(req), req.headers['stripe-signature']);
         return send(200, { ok: true });
       }
       const m = /^(\/api\/(?:accounts|snapshots))\/([\d-]+)$/.exec(url);
@@ -274,7 +278,8 @@ function createApp(env = process.env) {
       const ip = (env.RENDER && req.headers['cf-connecting-ip']) || (env.TRUST_PROXY === '1'
         ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()
         : req.socket.remoteAddress);
-      const user = currentUser(req);
+      if (url !== '/api/config') await ready();
+      const user = url === '/api/config' ? null : await currentUser(req);
       if (authed[key] && !user) throw fail(401, 'Влез в профила си.');
       send(200, (await handler({ req, res, body, user, ip, id: m?.[2] })) || { ok: true });
     } catch (e) {
