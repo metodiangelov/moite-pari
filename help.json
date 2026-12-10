@@ -1,4 +1,6 @@
 [
   { "title": "Как се ползва", "url": "https://www.youtube.com/shorts/7NJgYhKDdSI", "screen": "guest" },
-  { "title": "Вход", "url": "https://www.youtube.com/shorts/UP1Ova4bHIU", "screen": "login" }
+  { "title": "Вход (видео информация)", "url": "https://www.youtube.com/shorts/UP1Ova4bHIU", "screen": "login" },
+  { "title": "Регистрация (видео информация)", "url": "https://www.youtube.com/watch?v=UeBAbeb-D04", "screen": "register" }
+  
 ]
