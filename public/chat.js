@@ -11,7 +11,9 @@
   trap.name='website';trap.tabIndex=-1;trap.autocomplete='off';trap.setAttribute('aria-hidden','true');
   send.setAttribute('aria-label','Изпрати');
   form.append(input,trap,send);
-  panel.append(make('b','','Пиши ни'),make('span','mut','Отговаряме, щом можем. Не пиши пароли и банкови данни.'),list,note,form);
+  const head=make('div','chat-head'),min=make('button','','Минимизирай ▾');
+  min.type='button';head.append(make('b','','Пиши ни'),min);
+  panel.append(head,make('span','mut','Отговаряме, щом можем. Не пиши пароли и банкови данни.'),list,note,form);
   const box=document.querySelector('.bgc');box.insertBefore(panel,box.firstChild);box.append(toggle);
   let seen=0,timer,started=false;
   async function load(){
@@ -39,5 +41,6 @@
     }catch(err){note.textContent=err.message||'Не се изпрати. Опитай пак.'}
     send.disabled=false;
   };
+  min.onclick=()=>{toggle.onclick();toggle.focus()};
   load();
 })();

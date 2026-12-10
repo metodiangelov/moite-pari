@@ -72,3 +72,4 @@ a{color:var(--acc)}
 .msg.mine{align-self:flex-end;background:var(--fill);color:var(--on)}
 .chat form{display:flex;flex-direction:row;gap:6px;margin:0}.chat form input:not(.trap){flex:1;min-width:0}
 .bgc{z-index:6}
+.chat-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.chat-head button{min-height:34px;padding:4px 12px;font-size:13px;border-radius:99px}
