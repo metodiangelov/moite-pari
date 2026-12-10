@@ -1,0 +1,292 @@
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
+const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF'];
+const SESSION_MS = 30 * 864e5;
+
+function createApp(env = process.env) {
+  const DB_PATH = env.DB_PATH || path.join(__dirname, 'data.db');
+  const APP_URL = (env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const FREE_LIMIT = Number(env.FREE_LIMIT || 5);
+  const secure = APP_URL.startsWith('https://');
+  const billing = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET);
+  const mail = Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
+
+  const db = new DatabaseSync(DB_PATH);
+  db.exec(`
+    PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
+      plan TEXT NOT NULL DEFAULT 'free', stripe_customer TEXT, created TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS resets(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, type TEXT NOT NULL, cur TEXT NOT NULL, balance REAL NOT NULL, rate REAL, updated TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS snapshots(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      date TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY(user_id, date));
+  `);
+
+  const one = (sql, ...a) => db.prepare(sql).get(...a);
+  const all = (sql, ...a) => db.prepare(sql).all(...a);
+  const run = (sql, ...a) => db.prepare(sql).run(...a);
+  const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: env.TZ_NAME || 'Europe/Sofia' }).format(new Date());
+
+  const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, (e, k) => e ? no(e) : ok(k)));
+  async function hashPassword(pw) {
+    const salt = crypto.randomBytes(16);
+    return salt.toString('hex') + ':' + (await scrypt(pw, salt)).toString('hex');
+  }
+  async function checkPassword(pw, stored) {
+    const [salt, hash] = stored.split(':');
+    return crypto.timingSafeEqual(await scrypt(pw, Buffer.from(salt, 'hex')), Buffer.from(hash, 'hex'));
+  }
+
+  const hits = new Map();
+  function rateLimit(key, max = 10, windowMs = 15 * 60e3) {
+    const now = Date.now();
+    if (hits.size > 5000) for (const [k, v] of hits) if (v.until < now) hits.delete(k);
+    let h = hits.get(key);
+    if (!h || h.until < now) hits.set(key, h = { n: 0, until: now + windowMs });
+    if (++h.n > max) throw fail(429, 'Твърде много опити. Опитай по-късно.');
+  }
+
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  const cookie = (value, maxAge) => `sid=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  function startSession(res, userId) {
+    const token = crypto.randomBytes(32).toString('hex');
+    run('DELETE FROM sessions WHERE expires < ?', Date.now());
+    run('INSERT INTO sessions VALUES (?,?,?)', sha(token), userId, Date.now() + SESSION_MS);
+    res.setHeader('Set-Cookie', cookie(token, SESSION_MS / 1000));
+  }
+  const sessionToken = req => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
+  function currentUser(req) {
+    const t = sessionToken(req);
+    return t && one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', sha(t), Date.now());
+  }
+
+  function readRaw(req) {
+    return new Promise((ok, no) => {
+      const chunks = []; let size = 0;
+      req.on('data', c => { size += c.length; if (size > 1e5) { no(fail(413, 'Твърде голяма заявка.')); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => ok(Buffer.concat(chunks).toString('utf8')));
+      req.on('error', no);
+    });
+  }
+
+  function credentials(body) {
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw fail(400, 'Невалиден имейл.');
+    if (password.length < 8 || password.length > 200) throw fail(400, 'Паролата трябва да е поне 8 знака.');
+    return { email, password };
+  }
+
+  function accountInput(b) {
+    const name = String(b.name || '').trim();
+    const balance = Number(b.balance);
+    const rate = b.cur === 'EUR' ? null : Number(b.rate);
+    if (!name || name.length > 60) throw fail(400, 'Въведи име (до 60 знака).');
+    if (!TYPES.includes(b.type) || !CURRENCIES.includes(b.cur)) throw fail(400, 'Невалиден вид или валута.');
+    if (b.balance === '' || b.balance == null || !Number.isFinite(balance) || Math.abs(balance) > 1e12) throw fail(400, 'Невалидна сума.');
+    if (rate !== null && !(rate > 0 && rate < 1e6)) throw fail(400, 'Въведи курс към евро.');
+    return { name, type: b.type, cur: b.cur, balance, rate };
+  }
+
+  const state = u => ({
+    user: { email: u.email, plan: u.plan }, billing, freeLimit: FREE_LIMIT,
+    accounts: all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
+    snapshots: all('SELECT date,total FROM snapshots WHERE user_id=? ORDER BY date', u.id),
+  });
+
+  async function stripe(endpoint, params) {
+    const r = await fetch('https://api.stripe.com/v1/' + endpoint, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(params),
+    });
+    const data = await r.json();
+    if (!r.ok) { console.error('Stripe:', data.error?.message); throw fail(502, 'Плащането не е достъпно в момента.'); }
+    return data;
+  }
+
+  function stripeWebhook(raw, header) {
+    const pairs = String(header || '').split(',').map(p => p.split('='));
+    const t = pairs.find(p => p[0] === 't')?.[1];
+    const expected = crypto.createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${t}.${raw}`).digest();
+    const valid = pairs.some(([k, v]) => k === 'v1' && v?.length === 64 && crypto.timingSafeEqual(Buffer.from(v, 'hex'), expected));
+    if (!valid || !(Math.abs(Date.now() / 1000 - Number(t)) < 300)) throw fail(400, 'Невалиден подпис.');
+    const { type, data } = JSON.parse(raw);
+    const o = data.object;
+    if (type === 'checkout.session.completed' && o.payment_status === 'paid') {
+      run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", o.customer, Number(o.client_reference_id));
+    } else if (type === 'customer.subscription.updated' || type === 'customer.subscription.deleted') {
+      const active = type !== 'customer.subscription.deleted' && ['active', 'trialing', 'past_due'].includes(o.status);
+      run('UPDATE users SET plan=? WHERE stripe_customer=?', active ? 'pro' : 'free', o.customer);
+    }
+  }
+
+  const routes = {
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT }),
+    'POST /api/register': async ({ body, res, ip }) => {
+      rateLimit('reg:' + ip);
+      const { email, password } = credentials(body);
+      const pass = await hashPassword(password);
+      if (one('SELECT 1 FROM users WHERE email=?', email)) throw fail(409, 'Вече има регистрация с този имейл.');
+      const { lastInsertRowid } = run('INSERT INTO users(email,pass,created) VALUES (?,?,?)', email, pass, today());
+      startSession(res, Number(lastInsertRowid));
+    },
+    'POST /api/login': async ({ body, res, ip }) => {
+      const { email, password } = credentials(body);
+      rateLimit('login:' + ip, 30); rateLimit('login:' + email);
+      const u = one('SELECT * FROM users WHERE email=?', email);
+      if (!u || !(await checkPassword(password, u.pass))) throw fail(401, 'Грешен имейл или парола.');
+      startSession(res, u.id);
+    },
+    'POST /api/logout': ({ req, res }) => {
+      const t = sessionToken(req);
+      if (t) run('DELETE FROM sessions WHERE token=?', sha(t));
+      res.setHeader('Set-Cookie', cookie('', 0));
+    },
+    'POST /api/forgot': async ({ body, ip }) => {
+      rateLimit('forgot:' + ip, 5);
+      if (!mail) throw fail(503, 'Изпращането на имейли не е настроено.');
+      const u = one('SELECT * FROM users WHERE email=?', String(body.email || '').trim().toLowerCase());
+      if (!u) return; // the same answer, so that nobody can probe which emails exist
+      const token = crypto.randomBytes(32).toString('hex');
+      run('DELETE FROM resets WHERE user_id=?', u.id);
+      run('INSERT INTO resets VALUES (?,?,?)', sha(token), u.id, Date.now() + 3600e3);
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: env.MAIL_FROM, to: u.email, subject: 'Нова парола за Моите пари',
+          text: `Отвори този адрес до 1 час, за да зададеш нова парола:\n${APP_URL}/#reset=${token}` }),
+      });
+      if (!r.ok) console.error('Mail error', r.status);
+    },
+    'POST /api/reset': async ({ body, ip, res }) => {
+      rateLimit('reset:' + ip);
+      const password = String(body.password || '');
+      if (password.length < 8 || password.length > 200) throw fail(400, 'Паролата трябва да е поне 8 знака.');
+      const pass = await hashPassword(password);
+      const row = one('SELECT * FROM resets WHERE token=? AND expires>?', sha(String(body.token || '')), Date.now());
+      if (!row) throw fail(400, 'Връзката е невалидна или изтекла.');
+      run('UPDATE users SET pass=? WHERE id=?', pass, row.user_id);
+      run('DELETE FROM resets WHERE user_id=?', row.user_id);
+      run('DELETE FROM sessions WHERE user_id=?', row.user_id);
+      startSession(res, row.user_id);
+    },
+  };
+
+  const authed = {
+    'GET /api/state': ({ user }) => state(user),
+    'POST /api/accounts': ({ user, body }) => {
+      const a = accountInput(body);
+      if (user.plan === 'free' && one('SELECT COUNT(*) n FROM accounts WHERE user_id=?', user.id).n >= FREE_LIMIT) {
+        throw fail(402, `Безплатният план е до ${FREE_LIMIT} сметки.`);
+      }
+      run('INSERT INTO accounts(user_id,name,type,cur,balance,rate,updated) VALUES (?,?,?,?,?,?,?)',
+        user.id, a.name, a.type, a.cur, a.balance, a.rate, today());
+    },
+    'PUT /api/accounts/:id': ({ user, body, id }) => {
+      const a = accountInput(body);
+      const r = run('UPDATE accounts SET name=?,type=?,cur=?,balance=?,rate=?,updated=? WHERE id=? AND user_id=?',
+        a.name, a.type, a.cur, a.balance, a.rate, today(), id, user.id);
+      if (!r.changes) throw fail(404, 'Няма такава сметка.');
+    },
+    'DELETE /api/accounts/:id': ({ user, id }) => { run('DELETE FROM accounts WHERE id=? AND user_id=?', id, user.id); },
+    'POST /api/snapshots': ({ user }) => {
+      const rows = all('SELECT cur,balance,rate FROM accounts WHERE user_id=?', user.id);
+      if (!rows.length) throw fail(400, 'Първо добави сметка.');
+      const total = Math.round(rows.reduce((s, a) => s + a.balance * (a.cur === 'EUR' ? 1 : a.rate), 0) * 100) / 100;
+      run('INSERT INTO snapshots VALUES (?,?,?) ON CONFLICT(user_id,date) DO UPDATE SET total=excluded.total', user.id, today(), total);
+    },
+    'DELETE /api/snapshots/:date': ({ user, id }) => { run('DELETE FROM snapshots WHERE user_id=? AND date=?', user.id, id); },
+    'GET /api/export': ({ user }) => ({ email: user.email, ...state(user) }),
+    'POST /api/delete-me': async ({ user, body, res }) => {
+      rateLimit('del:' + user.id);
+      if (!(await checkPassword(String(body.password || ''), user.pass))) throw fail(401, 'Грешна парола.');
+      if (user.plan === 'pro') throw fail(409, 'Първо прекрати абонамента от „Управление на абонамента“.');
+      run('DELETE FROM users WHERE id=?', user.id);
+      res.setHeader('Set-Cookie', cookie('', 0));
+    },
+    'POST /api/checkout': async ({ user }) => {
+      if (!billing) throw fail(503, 'Плащанията още не са включени.');
+      if (user.plan === 'pro') throw fail(409, 'Вече си с Pro план.');
+      const s = await stripe('checkout/sessions', {
+        mode: 'subscription', 'line_items[0][price]': env.STRIPE_PRICE_ID, 'line_items[0][quantity]': '1',
+        client_reference_id: String(user.id), success_url: APP_URL + '/#paid', cancel_url: APP_URL + '/',
+        ...(user.stripe_customer ? { customer: user.stripe_customer } : { customer_email: user.email }),
+      });
+      return { url: s.url };
+    },
+    'POST /api/portal': async ({ user }) => {
+      if (!billing || !user.stripe_customer) throw fail(503, 'Няма активен абонамент.');
+      const s = await stripe('billing_portal/sessions', { customer: user.stripe_customer, return_url: APP_URL + '/' });
+      return { url: s.url };
+    },
+  };
+
+  const files = {
+    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'],
+    '/style.css': ['style.css', 'text/css'], '/privacy': ['privacy.html', 'text/html'],
+  };
+
+  const server = http.createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    const send = (status, data) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(data));
+    };
+    try {
+      const url = req.url.split('?')[0];
+      if (req.method === 'GET' && files[url]) {
+        const [file, type] = files[url];
+        res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
+        return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
+      }
+      if (url === '/api/stripe-webhook' && req.method === 'POST') {
+        if (!billing) throw fail(404, 'Not found');
+        stripeWebhook(await readRaw(req), req.headers['stripe-signature']);
+        return send(200, { ok: true });
+      }
+      const m = /^(\/api\/(?:accounts|snapshots))\/([\d-]+)$/.exec(url);
+      const key = `${req.method} ${m ? m[1] + (m[1].endsWith('accounts') ? '/:id' : '/:date') : url}`;
+      const handler = routes[key] || authed[key];
+      if (!handler) throw fail(404, 'Not found');
+
+      let body = {};
+      if (req.method !== 'GET') {
+        // A custom header cannot be sent cross-site without CORS, which this server never grants.
+        if (req.headers['x-app'] !== '1') throw fail(403, 'Forbidden');
+        const raw = await readRaw(req);
+        if (raw) { try { body = JSON.parse(raw) || {}; } catch { throw fail(400, 'Невалидни данни.'); } }
+      }
+      // Behind a reverse proxy set TRUST_PROXY=1, so that the limit is per visitor.
+      const ip = env.TRUST_PROXY === '1'
+        ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()
+        : req.socket.remoteAddress;
+      const user = currentUser(req);
+      if (authed[key] && !user) throw fail(401, 'Влез в профила си.');
+      send(200, (await handler({ req, res, body, user, ip, id: m?.[2] })) || { ok: true });
+    } catch (e) {
+      if (!e.status) console.error(e);
+      if (!res.headersSent) send(e.status || 500, { error: e.status ? e.message : 'Нещо се обърка.' });
+    }
+  });
+  server.on('close', () => db.close());
+  return server;
+}
+
+module.exports = { createApp };
+if (require.main === module) {
+  const port = process.env.PORT || 3000;
+  createApp().listen(port, () => console.log('Моите пари: http://localhost:' + port));
+}

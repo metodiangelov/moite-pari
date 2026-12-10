@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Моите пари</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="status" role="status"></div>
+<main id="auth" class="auth" hidden>
+  <h1>✨ Моите пари</h1>
+  <p style="text-align:center" class="mut">Всичките ти наличности на едно място.</p>
+  <section class="card">
+    <h2 id="authTitle">Вход</h2>
+    <form id="authForm">
+      <label id="emailL">Имейл<input name="email" type="email" autocomplete="email" required></label>
+      <label id="passL">Парола (поне 8 знака)<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <button class="pri" id="authBtn">Влез</button>
+    </form>
+    <p id="authErr" class="warn" role="alert"></p>
+    <div class="row"><button class="link" id="toRegister">Нямаш профил? Регистрирай се</button><button class="link" id="toLogin">Имам профил</button><button class="link" id="toForgot">Забравена парола</button><button class="link" id="toGuest">← Назад без регистрация</button></div>
+  </section>
+  <p style="text-align:center" class="mut"><a href="/privacy">Поверителност</a></p>
+</main>
+<main id="app" hidden>
+<div id="guestBar" class="card guest" hidden>
+  <div><b>Пробваш като гост.</b> <span class="mut">Данните изчезват при презареждане. Регистрирай се, за да се запазят.</span></div>
+  <div class="row"><button id="guestRegister" class="pri">Регистрация</button><button id="guestLogin">Вход</button></div>
+</div>
+<div class="top"><h1>✨ Моите пари</h1><button id="hideBtn">🙈 Скрий сумите</button></div>
+
+<section class="card heroCard">
+  <div class="mut">Имаш общо</div>
+  <div class="hero money" id="total">—</div>
+  <div class="mut money" id="delta"></div>
+</section>
+
+<section class="card">
+  <div class="top"><h2>Моите сметки</h2><button id="addBtn" class="pri">＋ Добави</button></div>
+  <div class="mut">Натисни върху сума, за да я смениш. Записва се само.</div>
+  <div id="list"></div>
+</section>
+
+<dialog id="editor">
+  <h2 id="edTitle">Нова сметка</h2>
+  <form id="form">
+    <label>Име<input name="name" required maxlength="60" placeholder="напр. ДСК разплащателна"></label>
+    <label>Вид<select name="type"><option>Банка</option><option>Брой</option><option>Инвестиции</option><option>Крипто</option><option>Друго</option></select></label>
+    <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option></select></label>
+    <label>Салдо<input name="balance" required inputmode="decimal" value="0"></label>
+    <label id="rateL" hidden>1 единица = ? EUR<input name="rate" inputmode="decimal"></label>
+    <div class="row" style="grid-column:1/-1"><button class="pri">Запази</button><button type="button" id="cancel">Отказ</button><button type="button" id="del" class="del" hidden>Изтрий сметката</button></div>
+  </form>
+  <p id="ferr" class="warn" role="alert"></p>
+</dialog>
+
+<section class="card"><h2>Къде са парите</h2><div id="bars" class="money"></div></section>
+
+<section class="card">
+  <div class="top"><h2>История</h2><button id="snapBtn" class="pri">📌 Запиши днешната сума</button></div>
+  <div id="chart" class="money"></div>
+  <div id="tip" class="mut money" aria-live="polite"></div>
+  <table class="money"><thead><tr><th>Дата</th><th>Общо</th><th>Промяна</th><th></th></tr></thead><tbody id="hist"></tbody></table>
+</section>
+<section class="card" id="profile">
+  <h2>Профил</h2>
+  <p class="mut" id="who"></p>
+  <div class="row">
+    <button id="upgrade" class="pri">⭐ Вземи Pro</button><button id="portal">Управление на абонамента</button>
+    <button id="copyBtn">📋 Копирай за Excel</button><button id="exportBtn">⬇ Изтегли моите данни</button>
+    <button id="logout">Изход</button><button id="delMe" class="del">Изтрий профила</button>
+  </div>
+  <form id="delForm" hidden><label>Потвърди с паролата си<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button class="del">Изтрий всичко завинаги</button></div></form>
+  <p class="mut"><a href="/privacy">Поверителност</a></p>
+</section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,207 @@
+'use strict';
+let accounts=[],snaps=[],editing=null,me=null,mode='login',resetToken='',guest=false,guestId=0;
+const $=id=>document.getElementById(id);
+const eur=n=>new Intl.NumberFormat('bg-BG',{style:'currency',currency:'EUR'}).format(n);
+const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
+const rateOf=a=>a.cur==='EUR'?1:Number(a.rate)||0;
+const inEur=a=>(Number(a.balance)||0)*rateOf(a);
+const total=()=>Math.round(accounts.reduce((s,a)=>s+inEur(a),0)*100)/100;
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const bgDate=s=>String(s||'').split('-').reverse().join('.');
+const days=s=>Math.floor((Date.parse(today())-Date.parse(s))/864e5);
+const parse=s=>{let t=String(s).replace(/[\s€]/g,'');if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');return t===''?NaN:Number(t)};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+let st;const say=t=>{clearTimeout(st);$('status').textContent=t||'';if(t)st=setTimeout(()=>$('status').textContent='',4000)};
+const ICONS={'Банка':'🏦','Брой':'💶','Инвестиции':'📈','Крипто':'🪙','Друго':'💼'};
+
+async function api(method,url,body){
+  const r=await fetch(url,{method,headers:{'X-App':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(data.error||'Нещо се обърка.');e.status=r.status;throw e}
+  return data;
+}
+async function startGuest(){
+  const {freeLimit}=await api('GET','/api/config');
+  guest=true;me={freeLimit};accounts=[];snaps=[];showApp();render();
+}
+function showApp(){
+  $('auth').hidden=true;$('app').hidden=false;
+  $('guestBar').hidden=!guest;$('profile').hidden=guest;
+}
+// Guest changes live only in this page's memory, so a refresh clears them.
+function guestAct(method,url,body,done,onError){
+  const [,,kind,id]=url.split('/');
+  if(kind==='accounts'){
+    if(method==='POST'){
+      if(accounts.length>=me.freeLimit){(onError||say)('Безплатният план е до '+me.freeLimit+' сметки.');return false}
+      accounts.push({...body,id:++guestId,updated:today()});
+    }else if(method==='PUT')accounts=accounts.map(a=>a.id===+id?{...body,id:a.id,updated:today()}:a);
+    else accounts=accounts.filter(a=>a.id!==+id);
+  }else if(method==='POST'){
+    if(!accounts.length){say('Първо добави сметка.');return false}
+    snaps=[...snaps.filter(s=>s.date!==today()),{date:today(),total:total()}];
+  }else snaps=snaps.filter(s=>s.date!==id);
+  render();if(done)say(method==='POST'&&kind==='snapshots'?'Добавено ✓ (няма да се запази без регистрация)':'Готово ✓ (без запис)');return true;
+}
+// After registration, move what the guest typed into the new profile.
+async function keepGuestData(){
+  for(const a of accounts)await api('POST','/api/accounts',a);
+  if(snaps.length&&accounts.length)await api('POST','/api/snapshots',{});
+}
+async function load(){
+  try{me=await api('GET','/api/state')}catch(e){if(e.status===401)return startGuest();say(e.message);return}
+  guest=false;
+  accounts=me.accounts;snaps=me.snapshots;
+  showApp();
+  const pro=me.user.plan==='pro';
+  $('who').textContent=me.user.email+' · '+(pro?'Pro план':'Безплатен план (до '+me.freeLimit+' сметки)');
+  $('upgrade').hidden=pro||!me.billing;$('portal').hidden=!pro||!me.billing;
+  render();
+}
+async function act(method,url,body,done,onError){
+  if(guest)return guestAct(method,url,body,done,onError);
+  try{await api(method,url,body)}catch(e){if(e.status===401&&url!=='/api/delete-me')return show('login');(onError||say)(e.message);return false}
+  await load();if(done)say(done);return true;
+}
+
+function render(){
+  const t=total(),sorted=[...snaps].sort((a,b)=>a.date.localeCompare(b.date));
+  $('total').textContent=eur(t);
+  const prev=[...sorted].reverse().find(s=>s.date<today());
+  $('delta').textContent=prev?'Спрямо '+bgDate(prev.date)+': '+(t>=prev.total?'+':'')+eur(t-prev.total):'';
+
+  const list=$('list');
+  if(!list.contains(document.activeElement)){
+    list.replaceChildren();
+    if(!accounts.length)list.append(el('p','Още няма сметки. Натисни „Добави“.','mut'));
+    [...accounts].sort((a,b)=>inEur(b)-inEur(a)).forEach(a=>{
+      const row=el('div',null,'acc'),left=el('div');
+      left.append(el('div',a.name,'name'),el('div',a.type+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
+      const old=days(a.updated);
+      left.append(el('div',old>30?'⚠ от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut'));
+      const inp=el('input',null,'money');inp.value=num(a.balance);inp.inputMode='decimal';inp.setAttribute('aria-label','Салдо на '+a.name);
+      inp.onkeydown=e=>{if(e.key==='Enter')inp.blur()};
+      inp.onchange=()=>{const v=parse(inp.value);if(!isFinite(v)){say('Невалидна сума.');inp.value=num(a.balance);return}say('');inp.blur();act('PUT','/api/accounts/'+a.id,{...a,balance:v},'Записано ✓')};
+      const ed=el('button','✏️');ed.setAttribute('aria-label','Редакция на '+a.name);ed.onclick=()=>openEd(a);
+      row.append(el('div',ICONS[a.type]||'💼','ico'),left,inp,ed);
+      const conf=el('button','✓ Още е вярно','sm');conf.onclick=()=>{conf.blur();act('PUT','/api/accounts/'+a.id,a,'Записано ✓')};
+      if(old>30)left.append(conf);
+      if(a.cur!=='EUR')row.append(el('div','= '+eur(inEur(a)),'mut money eur'));
+      list.append(row);
+    });
+  }
+
+  const by={};accounts.forEach(a=>by[a.type]=(by[a.type]||0)+inEur(a));
+  const bars=$('bars');bars.replaceChildren();
+  const max=Math.max(...Object.values(by),1);
+  Object.entries(by).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>{
+    const r=el('div',null,'bar'),track=el('div'),i=el('i');i.style.width=(v/max*100)+'%';track.append(i);
+    r.append(el('span',(ICONS[k]||'💼')+' '+k),el('span',eur(v)+' · '+Math.round(v/t*100)+'%'),track);r.title=k+': '+eur(v);bars.append(r);
+  });
+
+  const body=$('hist');body.replaceChildren();
+  [...sorted].reverse().forEach(s=>{
+    const i=sorted.indexOf(s),p=sorted[i-1],tr=el('tr');
+    tr.append(el('td',bgDate(s.date)),el('td',eur(s.total)),el('td',p?(s.total>=p.total?'+':'')+eur(s.total-p.total):'—'));
+    const td=el('td'),b=el('button','Изтрий','del');
+    b.onclick=()=>{if(b.dataset.sure)act('DELETE','/api/snapshots/'+s.date);else{b.dataset.sure=1;b.textContent='Сигурен ли си?'}};
+    td.append(b);tr.append(td);body.append(tr);
+  });
+  chart(sorted);
+}
+
+function chart(data){
+  const box=$('chart');box.replaceChildren();$('tip').textContent='';
+  if(data.length<2){box.append(el('p','Записвай сумата веднъж в месеца и тук ще видиш как расте.','mut'));return}
+  const NS='http://www.w3.org/2000/svg',W=Math.max(box.clientWidth,300),H=200;
+  const S=(t,at)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);return e};
+  const svg=S('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Обща сума във времето'});
+  const max=Math.max(...data.map(d=>d.total),1)*1.1,min=Math.min(0,...data.map(d=>d.total));
+  const t0=Date.parse(data[0].date),t1=Date.parse(data[data.length-1].date);
+  const x=d=>56+(W-68)*(t1>t0?(Date.parse(d.date)-t0)/(t1-t0):.5),y=v=>10+(H-36)*(1-(v-min)/(max-min));
+  [min,(min+max)/2,max].forEach(v=>{
+    svg.append(S('line',{x1:56,x2:W-8,y1:y(v),y2:y(v),stroke:'var(--line)'}));
+    const tx=S('text',{x:0,y:y(v)+4,fill:'var(--mut)','font-size':11});tx.textContent=new Intl.NumberFormat('bg-BG',{notation:'compact'}).format(v);svg.append(tx);
+  });
+  svg.append(S('polyline',{points:data.map(d=>x(d)+','+y(d.total)).join(' '),fill:'none',stroke:'var(--fill)','stroke-width':2}));
+  data.forEach((d,i)=>{
+    svg.append(S('circle',{cx:x(d),cy:y(d.total),r:4,fill:'var(--fill)',stroke:'var(--card)','stroke-width':2}));
+    const hit=S('circle',{cx:x(d),cy:y(d.total),r:16,fill:'transparent',tabindex:0});
+    const show=()=>{$('tip').textContent=bgDate(d.date)+': '+eur(d.total)};
+    hit.onpointerenter=hit.onclick=hit.onfocus=show;svg.append(hit);
+    if(i===0||i===data.length-1){const tx=S('text',{x:x(d),y:H-6,fill:'var(--mut)','font-size':11,'text-anchor':i?'end':'start'});tx.textContent=bgDate(d.date);svg.append(tx)}
+  });
+  box.append(svg);
+}
+
+const form=$('form'),F=form.elements;
+const rateVis=()=>{$('rateL').hidden=F.cur.value==='EUR'};
+F.cur.onchange=rateVis;
+function openEd(a){
+  editing=a||null;form.reset();$('ferr').textContent='';
+  if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=num(a.balance);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
+  $('edTitle').textContent=a?'Редакция на сметка':'Нова сметка';
+  $('del').hidden=!a;$('del').textContent='Изтрий сметката';delete $('del').dataset.sure;
+  rateVis();$('editor').showModal();F['name'].focus();
+}
+$('addBtn').onclick=()=>openEd();
+$('cancel').onclick=()=>{$('editor').close()};
+form.onsubmit=async e=>{
+  e.preventDefault();
+  const balance=parse(F.balance.value),cur=F.cur.value,rate=cur==='EUR'?null:parse(F.rate.value);
+  $('ferr').textContent='';
+  if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
+  if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}
+  say('');
+  const body={name:F['name'].value.trim(),type:F.type.value,cur,balance,rate};
+  if(await act(editing?'PUT':'POST','/api/accounts'+(editing?'/'+editing.id:''),body,'Записано ✓',m=>$('ferr').textContent=m))$('editor').close();
+};
+$('del').onclick=async()=>{const b=$('del');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Натисни пак за изтриване';return}if(await act('DELETE','/api/accounts/'+editing.id))$('editor').close()};
+$('snapBtn').onclick=()=>act('POST','/api/snapshots',{},'Сумата за днес е записана ✓');
+$('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');$('hideBtn').textContent=h?'👀 Покажи сумите':'🙈 Скрий сумите'};
+$('copyBtn').onclick=async()=>{
+  const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const csv=['Име;Вид;Валута;Салдо;В EUR;Обновена',...accounts.map(a=>[q(a.name),q(a.type),q(a.cur),num(a.balance),num(inEur(a)),a.updated].join(';'))].join('\n');
+  try{await navigator.clipboard.writeText(csv);say('Копирано. Постави го в Excel.')}catch(e){say('Копирането не е позволено тук.')}
+};
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>chart([...snaps].sort((a,b)=>a.date.localeCompare(b.date))),150)});
+
+
+const AUTH={login:['Вход','Влез'],register:['Регистрация','Създай профил'],forgot:['Забравена парола','Изпрати връзка'],reset:['Нова парола','Запази паролата']};
+function show(m){
+  mode=m;$('app').hidden=true;$('auth').hidden=false;$('authErr').textContent='';
+  const f=$('authForm').elements;
+  $('authTitle').textContent=AUTH[m][0];$('authBtn').textContent=AUTH[m][1];
+  $('emailL').hidden=m==='reset';f.email.disabled=m==='reset';
+  $('passL').hidden=m==='forgot';f.password.disabled=m==='forgot';
+  f.password.autocomplete=m==='login'?'current-password':'new-password';
+  $('toRegister').hidden=m==='register';$('toLogin').hidden=m==='login';$('toForgot').hidden=m!=='login';
+}
+$('toRegister').onclick=()=>show('register');$('toLogin').onclick=()=>show('login');$('toForgot').onclick=()=>show('forgot');
+$('guestRegister').onclick=()=>show('register');$('guestLogin').onclick=()=>show('login');
+$('toGuest').onclick=()=>{if(guest){showApp();render()}else{history.replaceState(null,'','/');load()}};
+$('authForm').onsubmit=async e=>{
+  e.preventDefault();$('authErr').textContent='';
+  const f=$('authForm').elements,body={email:f.email.value,password:f.password.value,token:resetToken};
+  try{
+    await api('POST','/api/'+mode,body);
+    if(mode==='forgot'){$('authErr').textContent='Ако има такъв профил, изпратихме имейл.';return}
+    $('authForm').reset();history.replaceState(null,'','/');
+    if(mode==='register'&&guest)await keepGuestData().catch(e=>say(e.message));
+    await load();
+  }catch(err){$('authErr').textContent=err.message}
+};
+$('upgrade').onclick=async()=>{try{location.href=(await api('POST','/api/checkout',{})).url}catch(e){say(e.message)}};
+$('portal').onclick=async()=>{try{location.href=(await api('POST','/api/portal',{})).url}catch(e){say(e.message)}};
+$('logout').onclick=async()=>{await api('POST','/api/logout',{});location.href='/'};
+$('exportBtn').onclick=async()=>{
+  const blob=new Blob([JSON.stringify(await api('GET','/api/export'),null,2)],{type:'application/json'});
+  const a=el('a');a.href=URL.createObjectURL(blob);a.download='moite-pari.json';a.click();URL.revokeObjectURL(a.href);
+};
+$('delMe').onclick=()=>{$('delForm').hidden=!$('delForm').hidden};
+$('delForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});location.href='/'}catch(err){say(err.message)}
+};
+if(location.hash.startsWith('#reset=')){resetToken=location.hash.slice(7);show('reset')}
+else{load();if(location.hash==='#paid')say('Благодарим! Pro планът се активира след секунди.')}
