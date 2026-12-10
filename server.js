@@ -237,7 +237,11 @@ function createApp(env = process.env) {
   const files = {
     '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css'], '/privacy': ['privacy.html', 'text/html'],
+    '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };
+  for (const name of ['favicon-16x16', 'favicon-32x32', 'favicon-48x48', 'apple-touch-icon', 'android-chrome-192x192', 'android-chrome-512x512']) {
+    files[`/${name}.png`] = [name + '.png', 'image/png'];
+  }
 
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -254,7 +258,7 @@ function createApp(env = process.env) {
       const method = req.method === 'HEAD' ? 'GET' : req.method;
       if (method === 'GET' && files[url]) {
         const [file, type] = files[url];
-        res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
+        res.writeHead(200, { 'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8' });
         return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
       }
       if (url === '/api/stripe-webhook' && req.method === 'POST') {
