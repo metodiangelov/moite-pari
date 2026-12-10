@@ -33,7 +33,7 @@ async function startGuest(){
 function showApp(){
   $('listHint').textContent='Натисни върху сума, за да я смениш. '+(guest?'Като гост нищо не се запазва.':'Записва се автоматично.');
   $('auth').hidden=true;$('app').hidden=false;
-  $('guestBar').hidden=!guest;$('guestProfile').hidden=!guest;$('profile').hidden=guest;
+  $('guestBar').hidden=!guest;$('guestProfile').hidden=$('guestPrivacy').hidden=!guest;$('profile').hidden=guest;
   document.body.dataset.screen=guest?'guest':'app';
 }
 // Guest changes live only in this page's memory, so a refresh clears them.
@@ -64,12 +64,19 @@ async function load(){
   accounts=me.accounts;snaps=me.snapshots;goal=me.goal;rates=me.rates||{date:null,rates:{}};
   showApp();
   const pro=me.user.plan==='pro';
-  $('who').textContent=me.user.email+' · '+(pro?'Pro план'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):'Безплатен план (до '+me.freeLimit+' сметки)');
+  $('who').textContent=$('payEmail').textContent=me.user.email;
+  $('planBadge').textContent=pro?'Pro план · Активен'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):'Безплатен план · до '+me.freeLimit+' сметки';
+  $('planBadge').classList.toggle('is-pro',pro);
   $('proCard').hidden=pro||!(me.billing||me.revolut);$('portal').hidden=!pro||!me.user.portal;
+  $('planSec').hidden=$('proCard').hidden&&$('portal').hidden;
   $('proTerm').textContent=me.billing?'Отказваш по всяко време':'Плащаш веднъж за година, без автоматично подновяване';
   $('revOr').textContent=me.billing?'Или с Revolut':'Плащане с Revolut';
   $('byCard').hidden=!me.billing;$('byRevolut').hidden=!me.revolut;
-  if(me.revolut){$('revLink').href=me.revolut.link;$('revPrice').textContent=me.revolut.price?'('+me.revolut.price+')':''}
+  if(me.revolut)$('revLink').href=me.revolut.link;
+  // The Revolut price is for a year; say so when the setting holds only the amount.
+  const price=(me.revolut&&me.revolut.price)||'';
+  $('revPrice').textContent=!price||/год|\//.test(price)?price:price+' / година';
+  $('revPrice').hidden=!price;
   render();
 }
 async function act(method,url,body,done,onError){
@@ -375,7 +382,7 @@ $('authForm').onsubmit=async e=>{
 };
 $('revPaid').onclick=async()=>{
   const b=$('revPaid');b.disabled=true;
-  try{await api('POST','/api/revolut-paid',{});b.textContent='Получихме ✓';say('Благодарим! Pro се активира до 24 часа.')}catch(e){say(e.message);b.disabled=false}
+  try{await api('POST','/api/revolut-paid',{});b.textContent='Изпратено за проверка';$('revNote').textContent='Благодарим! Pro се активира до 24 часа.'}catch(e){say(e.message);b.disabled=false}
 };
 $('upgrade').onclick=async()=>{
   const b=$('upgrade');b.disabled=true;b.textContent='Отварям плащането…';
@@ -401,15 +408,63 @@ $('exportBtn').onclick=async()=>{
   const blob=new Blob([JSON.stringify(await api('GET','/api/export'),null,2)],{type:'application/json'});
   const a=el('a');a.href=URL.createObjectURL(blob);a.download='moite-pari.json';a.click();URL.revokeObjectURL(a.href);
 };
-$('delMe').onclick=()=>{$('delForm').hidden=!$('delForm').hidden};
-$('delForm').onsubmit=async e=>{
-  e.preventDefault();
-  try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});try{localStorage.removeItem(spendKey())}catch(e){}location.href='/'}catch(err){say(err.message)}
+$('copyEmail').onclick=async()=>{
+  const label=$('copyEmail').querySelector('span');
+  try{await navigator.clipboard.writeText(me.user.email);label.textContent='Копирано';setTimeout(()=>label.textContent='Копирай',2000)}
+  catch(e){say('Копирането не е позволено тук. Маркирай имейла и го копирай.')}
 };
-$('passBtn').onclick=()=>{const f=$('passForm');f.hidden=!f.hidden;f.reset();$('passErr').textContent='';if(!f.hidden)f.elements.current.focus()};
-$('passForm').onsubmit=async e=>{
-  e.preventDefault();const f=$('passForm');$('passErr').textContent='';
-  try{await api('POST','/api/password',{current:f.elements.current.value,password:f.elements.password.value});f.reset();f.hidden=true;say('Паролата е сменена ✓')}
+$('delMe').onclick=()=>{$('delForm').reset();$('delErr').textContent='';$('delDialog').showModal();$('delForm').elements.password.focus()};
+$('delCancel').onclick=()=>$('delDialog').close();
+$('delForm').onsubmit=async e=>{
+  e.preventDefault();$('delErr').textContent='';
+  try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});try{localStorage.removeItem(spendKey())}catch(e){}location.href='/'}catch(err){$('delErr').textContent=err.message}
+};
+// Profile icons: shapes from Lucide (lucide.dev, ISC licence), drawn here so nothing is loaded from elsewhere.
+const LUCIDE={
+  'user':'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2|M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  'log-out':'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4|M16 17l5-5-5-5|M21 12H9',
+  'crown':'M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z|M5 21h14',
+  'check':'M20 6 9 17l-5-5',
+  'copy':'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2|M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+  'external-link':'M15 3h6v6|M10 14 21 3|M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
+  'database':'M21 5c0 1.66-4 3-9 3S3 6.66 3 5s4-3 9-3 9 1.34 9 3|M3 5v14a9 3 0 0 0 18 0V5|M3 12a9 3 0 0 0 18 0',
+  'sheet':'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2|M3 9h18|M3 15h18|M9 9v12|M15 9v12',
+  'download':'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4|M7 10l5 5 5-5|M12 15V3',
+  'shield':'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z',
+  'key-round':'M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z|M17 7.5a1 1 0 1 1-1 0 1 1 0 1 1 1 0',
+  'chevron-down':'M6 9l6 6 6-6',
+  'eye':'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0|M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  'eye-off':'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49|M14.084 14.158a3 3 0 0 1-4.242-4.242|M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143|M2 2l20 20',
+  'triangle-alert':'M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3|M12 9v4|M12 17h.01',
+  'trash-2':'M3 6h18|M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6|M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2|M10 11v6|M14 11v6',
+  'smartphone':'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2|M12 18h.01'
+};
+function icon(name){
+  const svg=shape('svg',{viewBox:'0 0 24 24',class:'icon','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'});
+  LUCIDE[name].split('|').forEach(d=>svg.append(shape('path',{d})));
+  return svg;
+}
+document.querySelectorAll('[data-icon]').forEach(e=>e.replaceWith(icon(e.dataset.icon)));
+
+// Password change: folded away until asked for.
+const passForm=$('passForm'),newPass=passForm.elements.password;
+const peek=(b,shown)=>{const i=b.previousElementSibling;i.type=shown?'text':'password';b.replaceChildren(icon(shown?'eye-off':'eye'));b.setAttribute('aria-label',shown?'Скрий паролата':'Покажи паролата')};
+passForm.querySelectorAll('.peek').forEach(b=>b.onclick=()=>peek(b,b.previousElementSibling.type==='password'));
+function passHint(){
+  const n=newPass.value.length,out=$('passHint');
+  out.classList.toggle('ok',n>=8);
+  out.replaceChildren(...(n>=8?[icon('check'),'Дължината е достатъчна']:[n?'Още '+(8-n)+(8-n===1?' знак':' знака'):'']));
+}
+newPass.oninput=passHint;
+function foldPass(open){
+  passForm.hidden=!open;passForm.reset();$('passErr').textContent='';passHint();
+  passForm.querySelectorAll('.peek').forEach(b=>peek(b,false));
+  $('passBtn').setAttribute('aria-expanded',String(open));
+}
+$('passBtn').onclick=()=>{foldPass(passForm.hidden);if(!passForm.hidden)passForm.elements.current.focus()};
+passForm.onsubmit=async e=>{
+  e.preventDefault();$('passErr').textContent='';
+  try{await api('POST','/api/password',{current:passForm.elements.current.value,password:newPass.value});foldPass(false);say('Паролата е сменена ✓')}
   catch(err){$('passErr').textContent=err.message}
 };
 

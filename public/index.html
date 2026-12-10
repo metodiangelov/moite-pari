@@ -108,46 +108,88 @@
   <div class="row"><button id="calBtn">🗓️ Напомняй ми всеки месец</button></div>
   <p class="mut">Сваля файл за календара на телефона или компютъра, с напомняне на 1-во число.</p>
 </section>
-<section class="card" id="profile">
-  <h2>Профил</h2>
-  <p class="mut" id="who"></p>
-  <div class="pro-card" id="proCard" hidden>
-    <h3>⭐ Pro план</h3>
-    <ul><li>Неограничен брой сметки: банки, брой, инвестиции, крипто</li><li id="proTerm"></li></ul>
-    <div id="byCard">
-      <button id="upgrade" class="pri">Вземи Pro с карта</button>
-      <span class="mut">Виждаш цената, преди да платиш. Плащането е през Paddle.</span>
+<section class="card prof" id="profile">
+  <header class="prof-head">
+    <span class="avatar"><i data-icon="user"></i></span>
+    <div class="prof-id"><h2>Профил</h2><p class="mut" id="who"></p><span class="plan" id="planBadge"></span></div>
+    <button type="button" id="logout" class="ic-btn"><i data-icon="log-out"></i>Изход</button>
+  </header>
+
+  <div class="prof-sec" id="planSec">
+    <div class="pro-card" id="proCard" hidden>
+      <div class="pro-title"><h3><i data-icon="crown"></i>Pro план</h3><span class="price" id="revPrice"></span></div>
+      <ul class="ticks">
+        <li><i data-icon="check"></i><span>Неограничен брой сметки: банки, брой, инвестиции, крипто</span></li>
+        <li><i data-icon="check"></i><span id="proTerm"></span></li>
+      </ul>
+      <div id="byCard">
+        <button type="button" id="upgrade" class="pri">Вземи Pro с карта</button>
+        <span class="mut">Виждаш цената, преди да платиш. Плащането е през Paddle.</span>
+      </div>
+      <div id="byRevolut">
+        <div class="steps">
+          <b id="revOr"></b>
+          <ol>
+            <li>Копирай имейла си.
+              <div class="copy-line"><code id="payEmail"></code><button type="button" id="copyEmail" class="ic-btn"><i data-icon="copy"></i><span>Копирай</span></button></div></li>
+            <li>Плати по линка и постави имейла в бележката.</li>
+            <li>Натисни „Платих“.</li>
+          </ol>
+        </div>
+        <div class="pay-row"><a id="revLink" class="rev" target="_blank" rel="noopener">Плати с Revolut<i data-icon="external-link"></i></a><button type="button" id="revPaid">Платих</button></div>
+        <span class="mut" id="revNote" role="status">Активира се до 24 часа.</span>
+      </div>
     </div>
-    <div id="byRevolut">
-      <b><span id="revOr"></span> <span id="revPrice"></span></b>
-      <ol><li>Плати по линка и в бележката напиши имейла на профила си.</li><li>Натисни „Платих“. Pro се активира <b>до 24 часа</b>.</li></ol>
-      <div class="row"><a id="revLink" class="rev" target="_blank" rel="noopener">Плати с Revolut ↗</a><button id="revPaid" type="button">Платих</button></div>
+    <button type="button" id="portal" class="ic-btn"><i data-icon="crown"></i>Управление на абонамента</button>
+  </div>
+
+  <div class="prof-sec">
+    <h3><i data-icon="database"></i>Данни и експорт</h3>
+    <div class="pay-row">
+      <button type="button" id="copyBtn" class="ic-btn"><i data-icon="sheet"></i>Копирай за Excel</button>
+      <button type="button" id="exportBtn" class="ic-btn"><i data-icon="download"></i>Изтегли моите данни</button>
     </div>
   </div>
-  <div class="row">
-    <button id="portal">Управление на абонамента</button>
-    <button id="copyBtn">📋 Копирай за Excel</button><button id="exportBtn">⬇ Изтегли моите данни</button>
-    <button id="logout">Изход</button><button id="delMe" class="del">Изтрий профила</button>
+
+  <div class="prof-sec">
+    <h3><i data-icon="shield"></i>Сигурност</h3>
+    <button type="button" id="passBtn" class="fold" aria-expanded="false" aria-controls="passForm"><i data-icon="key-round"></i><span>Смени паролата</span><i data-icon="chevron-down"></i></button>
+    <form id="passForm" hidden>
+      <label>Сегашна парола<span class="pass"><input name="current" type="password" autocomplete="current-password" required><button type="button" class="peek" aria-label="Покажи паролата"><i data-icon="eye"></i></button></span></label>
+      <label>Нова парола (поне 8 знака)<span class="pass"><input name="password" type="password" autocomplete="new-password" minlength="8" required><button type="button" class="peek" aria-label="Покажи паролата"><i data-icon="eye"></i></button></span></label>
+      <span class="mut valid" id="passHint"></span>
+      <button class="pri">Запази новата парола</button>
+      <p class="warn" id="passErr" role="alert"></p>
+    </form>
   </div>
-  <div class="row"><button type="button" id="passBtn">🔑 Смени паролата</button></div>
-  <form id="passForm" hidden>
-    <label>Сегашна парола<input name="current" type="password" autocomplete="current-password" required></label>
-    <label>Нова парола (поне 8 знака)<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-    <div class="row"><button class="pri">Запази новата парола</button></div>
-    <p class="warn" id="passErr" role="alert"></p>
-  </form>
-  <form id="delForm" hidden><label>Потвърди с паролата си<input name="password" type="password" autocomplete="current-password" required></label><div class="row"><button class="del">Изтрий всичко завинаги</button></div></form>
-  <p class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
+
+  <div class="prof-sec danger">
+    <h3><i data-icon="triangle-alert"></i>Опасна зона</h3>
+    <p class="mut">Изтриването на профила маха всички сметки, цели и записи. Действието е необратимо.</p>
+    <button type="button" id="delMe" class="del ic-btn"><i data-icon="trash-2"></i>Изтрий профила</button>
+  </div>
+
+  <footer class="prof-foot"><a href="/privacy" target="_blank">Поверителност</a></footer>
 </section>
+
+<dialog id="delDialog" aria-labelledby="delTitle">
+  <h2 id="delTitle">Да изтрия ли профила?</h2>
+  <p class="mut">Всичко в него се трие завинаги и не може да се върне. За да потвърдиш, напиши паролата си.</p>
+  <form id="delForm">
+    <label>Парола<input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="pay-row"><button type="button" id="delCancel">Отказ</button><button class="del">Изтрий всичко завинаги</button></div>
+    <p class="warn" id="delErr" role="alert"></p>
+  </form>
+</dialog>
 <section class="card" id="guestProfile" hidden>
-  <h2>👤 Профил</h2>
+  <h2><i data-icon="user"></i>Профил</h2>
   <p class="mut">Регистрирай се, за да се запазят сметките и целта ти.</p>
   <div class="row"><button type="button" class="pri" id="guestRegister2">Регистрация</button><button type="button" id="guestLogin2">Вход</button></div>
 </section>
-<div id="installBox" class="card" hidden><b>📲 Сложи „Моите пари“ като приложение</b>
+<div id="installBox" class="card" hidden><b><i data-icon="smartphone"></i>Сложи „Моите пари“ като приложение</b>
   <p class="mut" id="iosHint" hidden>В Safari натисни „Споделяне“ и после „Към началния екран“.</p>
   <div class="row"><button id="installBtn" class="pri" hidden>Инсталирай</button></div></div>
-<p class="mut" style="text-align:center"><a href="/privacy" target="_blank">Поверителност</a></p>
+<p class="mut" style="text-align:center" id="guestPrivacy"><a href="/privacy" target="_blank">Поверителност</a></p>
 <button type="button" id="toTop" aria-label="Към началото на страницата" hidden>↑</button>
 <nav id="tabbar" aria-label="Раздели">
   <button type="button" data-view="home" aria-current="page"><span>🏠</span>Начало</button>
