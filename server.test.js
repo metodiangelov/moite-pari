@@ -119,6 +119,8 @@ test('paddle: sandbox checkout is for the test profile and only signed events ch
   await other('POST', '/api/register', { ...user, email: 'other@example.test' });
   assert.equal((await other('POST', '/api/checkout', {})).status, 503);
   assert.equal((await a('POST', '/api/checkout', {})).data.url, 'https://example.test/pay?_ptxn=txn_1');
+  // Changing the webhook secret must not unlink purchases.
+  assert.notEqual(sub.custom_data.sig, crypto.createHmac('sha256', secret).update('user:1').digest('hex'));
   const hook = async key => {
     const body = JSON.stringify({ event_type: 'subscription.updated', data: { id: 'sub_1' } }), ts = Math.floor(Date.now() / 1000);
     const h1 = crypto.createHmac('sha256', key).update(`${ts}:${body}`).digest('hex');

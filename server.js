@@ -44,6 +44,7 @@ function createApp(env = process.env) {
     'CREATE TABLE IF NOT EXISTS snapshots(user_id INTEGER NOT NULL, date TEXT NOT NULL, total REAL NOT NULL, PRIMARY KEY(user_id, date))',
     'CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, last INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, owner INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value TEXT NOT NULL)',
   ];
   let schema;
   const ready = () => schema ||= (async () => { for (const sql of SCHEMA) await run(sql); })()
@@ -148,7 +149,12 @@ function createApp(env = process.env) {
     if (!r?.ok) { console.error('Paddle', endpoint, r?.status ?? 'unreachable', data?.error?.code); throw fail(502, 'Плащането не е достъпно в момента.'); }
     return data.data;
   }
-  const signUser = id => crypto.createHmac('sha256', env.PADDLE_WEBHOOK_SECRET).update('user:' + id).digest('hex');
+  // Marks which profile is paying. The key lives in the database, so changing Paddle keys does not break old subscriptions.
+  async function signUser(id) {
+    await run("INSERT OR IGNORE INTO meta VALUES ('signing', ?)", crypto.randomBytes(32).toString('hex'));
+    const { value } = await one("SELECT value FROM meta WHERE name='signing'");
+    return crypto.createHmac('sha256', value).update('user:' + id).digest('hex');
+  }
 
   async function paddleWebhook(raw, header) {
     const parts = String(header || '').split(';').map(p => p.split('='));
@@ -167,7 +173,7 @@ function createApp(env = process.env) {
     // Events can arrive out of order, so ask Paddle how the subscription stands now.
     const sub = await paddle('GET', '/subscriptions/' + data.id);
     const { user_id, sig } = sub.custom_data || {};
-    if (!user_id || sig !== signUser(user_id)) return console.error('Paddle webhook: subscription without a matching profile', data.id);
+    if (!user_id || sig !== await signUser(user_id)) return console.error('Paddle webhook: subscription without a matching profile', data.id);
     if (['active', 'trialing', 'past_due'].includes(sub.status)) {
       await run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", sub.customer_id, Number(user_id));
     } else {
@@ -323,7 +329,7 @@ function createApp(env = process.env) {
       // stripe_customer holds the Paddle customer id; the column keeps its first name.
       const t = await paddle('POST', '/transactions', {
         items: [{ price_id: env.PADDLE_PRICE_ID, quantity: 1 }],
-        custom_data: { user_id: String(user.id), sig: signUser(user.id) },
+        custom_data: { user_id: String(user.id), sig: await signUser(user.id) },
         ...(user.stripe_customer && { customer_id: user.stripe_customer }),
       });
       return { url: t.checkout.url };
