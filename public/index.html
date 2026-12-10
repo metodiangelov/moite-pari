@@ -17,14 +17,22 @@
   <h1>✨ Моите пари</h1>
   <p style="text-align:center" class="mut">Всичките ти наличности на едно място.</p>
   <section class="card">
+    <div class="tabs" id="tabs">
+      <button type="button" id="tabLogin">Вход</button><button type="button" id="tabRegister">Регистрация</button>
+    </div>
     <h2 id="authTitle">Вход</h2>
     <form id="authForm">
       <label id="emailL">Имейл<input name="email" type="email" autocomplete="email" required></label>
-      <label id="passL">Парола (поне 8 знака)<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <label id="passL">Парола (поне 8 знака)
+        <span class="pass"><input name="password" type="password" autocomplete="current-password" minlength="8" required><button type="button" id="eye" aria-label="Покажи паролата">👁️</button></span>
+      </label>
+      <div id="strength" hidden><div><i id="strengthBar"></i></div><span class="mut" id="strengthText"></span></div>
+      <input name="website" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <div class="human" id="humanBox"><input type="checkbox" id="human"><label for="human" id="humanText">Не съм робот</label></div>
       <button class="pri" id="authBtn">Влез</button>
     </form>
     <p id="authErr" class="warn" role="alert"></p>
-    <div class="row"><button class="link" id="toRegister">Нямаш профил? Регистрирай се</button><button class="link" id="toLogin">Имам профил</button><button class="link" id="toForgot">Забравена парола</button><button class="link" id="toGuest">← Назад без регистрация</button></div>
+    <div class="row"><button class="link" id="toForgot">Забравена парола</button><button class="link" id="toLogin">Към входа</button><button class="link" id="toGuest">← Назад без регистрация</button></div>
   </section>
   <p style="text-align:center" class="mut"><a href="/privacy" target="_blank">Поверителност</a></p>
 </main>
@@ -84,5 +92,6 @@
 </main>
 <script src="/app.js"></script>
 <script src="/help.js"></script>
+<script src="/background.js"></script>
 </body>
 </html>

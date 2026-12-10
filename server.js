@@ -50,6 +50,26 @@ function createApp(env = process.env) {
     return crypto.timingSafeEqual(await scrypt(pw, Buffer.from(salt, 'hex')), Buffer.from(hash, 'hex'));
   }
 
+  // "I am not a robot": the browser has to do a little work for each attempt, and a hidden field catches simple bots.
+  const BITS = Number(env.CAPTCHA_BITS || 14);
+  const captchaKey = crypto.randomBytes(32);
+  const used = new Map();
+  const sign = text => crypto.createHmac('sha256', captchaKey).update(text).digest('hex');
+  function challenge() {
+    const data = `${Date.now() + 10 * 60e3}.${crypto.randomBytes(12).toString('hex')}`;
+    return { challenge: `${data}.${sign(data)}`, bits: BITS };
+  }
+  function checkHuman(body) {
+    const bad = fail(400, 'Потвърди, че не си робот.');
+    if (body.website) throw bad;
+    const [expires, nonce, mac] = String(body.challenge || '').split('.');
+    if (!mac || mac !== sign(`${expires}.${nonce}`) || Number(expires) < Date.now() || used.has(nonce)) throw bad;
+    const hash = crypto.createHash('sha256').update(`${body.challenge}.${Number(body.solution)}`).digest();
+    if (hash.readUInt32BE(0) >>> (32 - BITS) !== 0) throw bad;
+    for (const [k, until] of used) if (until < Date.now()) used.delete(k);
+    used.set(nonce, Number(expires));
+  }
+
   const hits = new Map();
   function rateLimit(key, max = 10, windowMs = 15 * 60e3) {
     const now = Date.now();
@@ -135,9 +155,11 @@ function createApp(env = process.env) {
   }
 
   const routes = {
+    'GET /api/challenge': () => challenge(),
     'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, help: HELP }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
+      checkHuman(body);
       const { email, password } = credentials(body);
       const pass = await hashPassword(password);
       const r = await run('INSERT OR IGNORE INTO users(email,pass,created) VALUES (?,?,?)', email, pass, today());
@@ -146,6 +168,7 @@ function createApp(env = process.env) {
     },
     'POST /api/login': async ({ body, res, ip }) => {
       const { email, password } = credentials(body);
+      checkHuman(body);
       rateLimit('login:' + ip, 30); rateLimit('login:' + email);
       const u = await one('SELECT * FROM users WHERE email=?', email);
       if (!u || !(await checkPassword(password, u.pass))) throw fail(401, 'Грешен имейл или парола.');
@@ -159,6 +182,7 @@ function createApp(env = process.env) {
     'POST /api/forgot': async ({ body, ip }) => {
       rateLimit('forgot:' + ip, 5);
       if (!mail) throw fail(503, 'Изпращането на имейли не е настроено.');
+      checkHuman(body);
       const u = await one('SELECT * FROM users WHERE email=?', String(body.email || '').trim().toLowerCase());
       if (!u) return; // the same answer, so that nobody can probe which emails exist
       const token = crypto.randomBytes(32).toString('hex');
@@ -236,7 +260,7 @@ function createApp(env = process.env) {
   };
 
   const files = {
-    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'],
+    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css'], '/privacy': ['privacy.html', 'text/html'],
     '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };
@@ -257,6 +281,19 @@ function createApp(env = process.env) {
       const url = req.url.split('?')[0];
       // Uptime monitors send HEAD. It is answered like GET, and Node leaves out the body.
       const method = req.method === 'HEAD' ? 'GET' : req.method;
+      if (method === 'GET' && url === '/bg.mp4') {
+        // Safari plays video only when the server can send parts of the file.
+        const video = fs.readFileSync(path.join(__dirname, 'public', 'bg.mp4'));
+        const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+        const start = range ? Number(range[1]) : 0;
+        const end = range && range[2] ? Math.min(Number(range[2]), video.length - 1) : video.length - 1;
+        if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${video.length}` }); return res.end(); }
+        res.writeHead(range ? 206 : 200, {
+          'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'public, max-age=3600',
+          ...(range && { 'Content-Range': `bytes ${start}-${end}/${video.length}` }),
+        });
+        return res.end(video.subarray(start, end + 1));
+      }
       if (method === 'GET' && files[url]) {
         const [file, type] = files[url];
         res.writeHead(200, { 'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8' });
@@ -285,8 +322,9 @@ function createApp(env = process.env) {
       const ip = (env.RENDER && req.headers['cf-connecting-ip']) || (env.TRUST_PROXY === '1'
         ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()
         : req.socket.remoteAddress);
-      if (url !== '/api/config') await ready();
-      const user = url === '/api/config' ? null : await currentUser(req);
+      const open = url === '/api/config' || url === '/api/challenge';
+      if (!open) await ready();
+      const user = open ? null : await currentUser(req);
       if (authed[key] && !user) throw fail(401, 'Влез в профила си.');
       send(200, (await handler({ req, res, body, user, ip, id: m?.[2] })) || { ok: true });
     } catch (e) {

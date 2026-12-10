@@ -1,0 +1,24 @@
+'use strict';
+// Looping background video with a visitor-controlled strength. The choice is remembered in this browser.
+(()=>{
+  const MAX=60,KEY='bg_opacity';
+  const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let value=calm?0:25;
+  try{const s=localStorage.getItem(KEY);if(s!==null)value=Math.max(0,Math.min(MAX,Number(s)||0))}catch{}
+  const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
+  const video=make('video','bg');
+  video.muted=true;video.loop=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-hidden','true');
+  const box=make('div','bgc'),panel=make('div','bgc-panel'),slider=make('input'),label=make('span','mut'),toggle=make('button','','🎞️ Фон');
+  slider.type='range';slider.min=0;slider.max=MAX;slider.setAttribute('aria-label','Сила на фоновото видео');
+  toggle.type='button';toggle.setAttribute('aria-expanded','false');panel.hidden=true;
+  toggle.onclick=()=>{panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden))};
+  function apply(){
+    slider.value=value;label.textContent=value?'Фон: '+value+'%':'Фонът е изключен';
+    video.style.opacity=value/100;video.hidden=!value;
+    if(!value)return video.pause();
+    if(!video.src)video.src='/bg.mp4';
+    video.play().catch(()=>{});
+  }
+  slider.oninput=()=>{value=Number(slider.value);try{localStorage.setItem(KEY,value)}catch{}apply()};
+  panel.append(label,slider);box.append(panel,toggle);document.body.append(video,box);apply();
+})();

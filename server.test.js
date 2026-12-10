@@ -34,12 +34,20 @@ async function fakeTurso(t) {
 }
 
 async function start(env = {}) {
-  const server = createApp({ DB_PATH: ':memory:', ...env });
+  const server = createApp({ DB_PATH: ':memory:', CAPTCHA_BITS: '4', ...env });
   await new Promise(ok => server.listen(0, ok));
   const base = 'http://127.0.0.1:' + server.address().port;
   const client = () => {
     let cookie = '';
+    const solve = async () => {
+      const c = await (await fetch(base + '/api/challenge')).json();
+      for (let n = 0; ; n++) {
+        const hash = crypto.createHash('sha256').update(`${c.challenge}.${n}`).digest();
+        if (hash.readUInt32BE(0) >>> (32 - c.bits) === 0) return { challenge: c.challenge, solution: n };
+      }
+    };
     return async (method, url, body, headers = { 'X-App': '1' }) => {
+      if (/\/api\/(register|login)$/.test(url) && !body.challenge && !body.noCaptcha) body = { ...body, ...await solve() };
       const r = await fetch(base + url, { method, headers: { cookie, ...headers }, body: body && JSON.stringify(body) });
       cookie = r.headers.get('set-cookie')?.split(';')[0] ?? cookie;
       return { status: r.status, data: await r.json() };
@@ -116,4 +124,26 @@ test('HEAD requests from uptime monitors succeed', async t => {
   const { server, base } = await start();
   t.after(() => server.close());
   for (const url of ['/', '/api/config', '/help.js', '/favicon.ico', '/apple-touch-icon.png', '/site.webmanifest']) assert.equal((await fetch(base + url, { method: 'HEAD' })).status, 200);
+});
+
+test('robot check: needed, single use, and the hidden field must stay empty', async t => {
+  const { server, base, client } = await start();
+  t.after(() => server.close());
+  const a = client();
+  assert.equal((await a('POST', '/api/register', { ...user, noCaptcha: true })).status, 400);
+  assert.equal((await a('POST', '/api/register', { ...user, website: 'spam' })).status, 400);
+  const c = await (await fetch(base + '/api/challenge')).json();
+  let n = 0;
+  while (crypto.createHash('sha256').update(`${c.challenge}.${n}`).digest().readUInt32BE(0) >>> (32 - c.bits)) n++;
+  const proof = { challenge: c.challenge, solution: n };
+  assert.equal((await a('POST', '/api/register', { ...user, ...proof })).status, 200);
+  assert.equal((await a('POST', '/api/login', { ...user, ...proof })).status, 400);
+});
+
+test('background video is served in parts', async t => {
+  const { server, base } = await start();
+  t.after(() => server.close());
+  const r = await fetch(base + '/bg.mp4', { headers: { Range: 'bytes=0-99' } });
+  assert.equal(r.status, 206);
+  assert.equal((await r.arrayBuffer()).byteLength, 100);
 });

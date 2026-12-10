@@ -178,21 +178,60 @@ function show(m){
   $('emailL').hidden=m==='reset';f.email.disabled=m==='reset';
   $('passL').hidden=m==='forgot';f.password.disabled=m==='forgot';
   f.password.autocomplete=m==='login'?'current-password':'new-password';
-  $('toRegister').hidden=m==='register';$('toLogin').hidden=m==='login';$('toForgot').hidden=m!=='login'||!canMail;
+  $('toLogin').hidden=m==='login'||m==='register';$('toForgot').hidden=m!=='login'||!canMail;
+  $('tabs').hidden=!(m==='login'||m==='register');$('authTitle').hidden=!$('tabs').hidden;
+  for(const [id,tab] of [['tabLogin','login'],['tabRegister','register']])$(id).setAttribute('aria-pressed',m===tab);
+  $('humanBox').hidden=m==='reset';resetHuman();strength();
 }
-$('toRegister').onclick=()=>show('register');$('toLogin').onclick=()=>show('login');$('toForgot').onclick=()=>show('forgot');
+// "I am not a robot": ticking the box solves the server's small puzzle.
+let proof=null,attempt=0;
+function resetHuman(){proof=null;attempt++;$('human').checked=false;$('human').disabled=false;$('humanText').textContent='Не съм робот';$('humanBox').classList.remove('ok')}
+async function solve(challenge,bits){
+  const enc=new TextEncoder();
+  for(let from=0;;from+=500){
+    const hashes=await Promise.all(Array.from({length:500},(_,i)=>crypto.subtle.digest('SHA-256',enc.encode(challenge+'.'+(from+i)))));
+    const i=hashes.findIndex(h=>new DataView(h).getUint32(0)>>>(32-bits)===0);
+    if(i>=0)return from+i;
+  }
+}
+$('human').onchange=async()=>{
+  if(!$('human').checked)return resetHuman();
+  const mine=++attempt;$('authErr').textContent='';$('human').disabled=true;$('humanText').textContent='Проверявам…';
+  try{
+    const c=await api('GET','/api/challenge');
+    const solution=await solve(c.challenge,c.bits);
+    if(mine!==attempt)return;
+    proof={challenge:c.challenge,solution};$('humanText').textContent='Потвърдено ✓';$('humanBox').classList.add('ok');
+  }catch(e){if(mine===attempt){resetHuman();$('authErr').textContent='Проверката не мина. Опитай пак.'}}
+};
+function strength(){
+  const v=$('authForm').elements.password.value;
+  $('strength').hidden=!(mode==='register'||mode==='reset')||!v;
+  const score=v.length<8?0:1+(v.length>=12)+(/[a-zа-я]/.test(v)&&/[A-ZА-Я]/.test(v))+(/\d/.test(v)&&/[^\p{L}\d]/u.test(v));
+  $('strengthBar').style.width=[15,40,60,80,100][score]+'%';
+  $('strengthText').textContent=v.length<8?'Още '+(8-v.length)+' знака':['','Слаба','Средна','Добра','Силна'][score];
+}
+$('authForm').elements.password.oninput=strength;
+$('eye').onclick=()=>{
+  const i=$('authForm').elements.password,shown=i.type==='password';
+  i.type=shown?'text':'password';$('eye').textContent=shown?'🙈':'👁️';$('eye').setAttribute('aria-label',shown?'Скрий паролата':'Покажи паролата');
+};
+$('tabRegister').onclick=()=>show('register');$('tabLogin').onclick=()=>show('login');$('toLogin').onclick=()=>show('login');$('toForgot').onclick=()=>show('forgot');
 $('guestRegister').onclick=()=>show('register');$('guestLogin').onclick=()=>show('login');
 $('toGuest').onclick=()=>{if(guest){showApp();render()}else{history.replaceState(null,'','/');load()}};
 $('authForm').onsubmit=async e=>{
   e.preventDefault();$('authErr').textContent='';
-  const f=$('authForm').elements,body={email:f.email.value,password:f.password.value,token:resetToken};
+  const f=$('authForm').elements,body={email:f.email.value,password:f.password.value,token:resetToken,website:f.website.value,...proof};
+  if(mode!=='reset'&&!proof){$('authErr').textContent='Отбележи „Не съм робот“ и изчакай отметката.';return}
+  $('authBtn').disabled=true;
   try{
     await api('POST','/api/'+mode,body);
     if(mode==='forgot'){$('authErr').textContent='Ако има такъв профил, изпратихме имейл.';return}
     $('authForm').reset();history.replaceState(null,'','/');
     if(mode==='register'&&guest)await keepGuestData().catch(e=>say(e.message));
     await load();
-  }catch(err){$('authErr').textContent=err.message}
+  }catch(err){$('authErr').textContent=err.message;resetHuman()} // a solved puzzle works only once
+  finally{$('authBtn').disabled=false}
 };
 $('upgrade').onclick=async()=>{try{location.href=(await api('POST','/api/checkout',{})).url}catch(e){say(e.message)}};
 $('portal').onclick=async()=>{try{location.href=(await api('POST','/api/portal',{})).url}catch(e){say(e.message)}};
