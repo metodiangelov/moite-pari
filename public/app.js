@@ -275,7 +275,10 @@ const rateVis=()=>{
   $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е 1 '+cur+'?';
   $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?'1 '+cur+' = '+String(auto).replace('.',',')+' € ('+(COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
   $('amountText').textContent=COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
+  F.balance.placeholder=COINS.includes(cur)?'напр. 0,015':'0,00';
 };
+// Tapping a filled amount selects it, so the new one is typed straight over it.
+F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
 F.cur.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
@@ -288,7 +291,7 @@ $('addBtn').onclick=()=>openEd();
 $('cancel').onclick=()=>{$('editor').close()};
 form.onsubmit=async e=>{
   e.preventDefault();
-  const cur=F.cur.value,balance=parseAmount(F.balance.value,cur),rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
+  const cur=F.cur.value,balance=!editing&&!F.balance.value.trim()?0:parseAmount(F.balance.value,cur),rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
   $('ferr').textContent='';
   if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
   if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}

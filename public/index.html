@@ -79,7 +79,7 @@
     <label>Име<input name="name" required maxlength="60" placeholder="напр. ДСК разплащателна"></label>
     <label>Вид<select name="type"><option>Банка</option><option>Брой</option><option>Инвестиции</option><option>Крипто</option><option>Друго</option></select></label>
     <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option><option>BTC</option><option>ETH</option><option>SOL</option><option>USDT</option></select></label>
-    <label><span id="amountText">Сума</span><input name="balance" required inputmode="decimal" value="0"></label>
+    <label><span id="amountText">Сума</span><input name="balance" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
     <label id="rateL" hidden><span id="rateText"></span><input name="rate" inputmode="decimal"></label>
     <p class="mut" id="rateAuto" hidden></p>
     <div class="row" style="grid-column:1/-1"><button class="pri">Запази</button><button type="button" id="cancel">Отказ</button><button type="button" id="del" class="del" hidden>Изтрий сметката</button></div>
