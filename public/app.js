@@ -58,7 +58,7 @@ async function load(){
   showApp();
   const pro=me.user.plan==='pro';
   $('who').textContent=me.user.email+' · '+(pro?'Pro план':'Безплатен план (до '+me.freeLimit+' сметки)');
-  $('upgrade').hidden=pro||!me.billing;$('portal').hidden=!pro||!me.billing;
+  $('proCard').hidden=pro||!me.billing;$('portal').hidden=!pro||!me.billing;
   render();
 }
 async function act(method,url,body,done,onError){
@@ -233,7 +233,24 @@ $('authForm').onsubmit=async e=>{
   }catch(err){$('authErr').textContent=err.message;resetHuman()} // a solved puzzle works only once
   finally{$('authBtn').disabled=false}
 };
-$('upgrade').onclick=async()=>{try{location.href=(await api('POST','/api/checkout',{})).url}catch(e){say(e.message)}};
+$('upgrade').onclick=async()=>{
+  const b=$('upgrade');b.disabled=true;b.textContent='Отварям плащането…';
+  try{location.href=(await api('POST','/api/checkout',{})).url}catch(e){say(e.message);b.disabled=false;b.textContent='Вземи Pro'}
+};
+// Coming back with the browser's Back button must not leave the button stuck.
+addEventListener('pageshow',()=>{$('upgrade').disabled=false;$('upgrade').textContent='Вземи Pro'});
+// After paying, Paddle tells the server a few seconds later, so look again until the plan changes.
+async function awaitPro(){
+  history.replaceState(null,'','/');
+  for(let i=0;i<20;i++){
+    await load();
+    if(guest)return;
+    if(me.user.plan==='pro')return say('🎉 Pro планът е активен. Благодарим!');
+    say('⏳ Плащането е прието. Активираме Pro…');
+    await new Promise(r=>setTimeout(r,2000));
+  }
+  say('Активирането се бави. Презареди след малко или ни пиши в чата.');
+}
 $('portal').onclick=async()=>{try{location.href=(await api('POST','/api/portal',{})).url}catch(e){say(e.message)}};
 $('logout').onclick=async()=>{await api('POST','/api/logout',{});location.href='/'};
 $('exportBtn').onclick=async()=>{
@@ -246,4 +263,5 @@ $('delForm').onsubmit=async e=>{
   try{await api('POST','/api/delete-me',{password:$('delForm').elements.password.value});location.href='/'}catch(err){say(err.message)}
 };
 if(location.hash.startsWith('#reset=')){resetToken=location.hash.slice(7);show('reset')}
-else{load();if(location.hash==='#paid')say('Благодарим! Pro планът се активира след секунди.');setTimeout(load,8000)}
+else if(location.hash==='#paid')awaitPro();
+else load();

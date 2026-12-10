@@ -73,3 +73,8 @@ a{color:var(--acc)}
 .chat form{display:flex;flex-direction:row;gap:6px;margin:0}.chat form input:not(.trap){flex:1;min-width:0}
 .bgc{z-index:6}
 .chat-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.chat-head button{min-height:34px;padding:4px 12px;font-size:13px;border-radius:99px}
+.pro-card{border:1px solid var(--fill);background:var(--soft);border-radius:14px;padding:14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
+.pro-card[hidden]{display:none}.pro-card h3,.pro-card ul{margin:0}.pro-card ul{padding-left:20px}
+.pay{text-align:center}.pay ul{display:inline-block;text-align:left}.pay .test{border:1px dashed var(--fill);border-radius:12px;padding:10px;font-size:14px}
+.spinner{width:42px;height:42px;margin:0 auto;border:4px solid var(--soft);border-top-color:var(--fill);border-radius:50%;animation:spin .8s linear infinite}
+.spinner[hidden],#again[hidden],.test[hidden]{display:none}@keyframes spin{to{transform:rotate(360deg)}}
