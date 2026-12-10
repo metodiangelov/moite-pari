@@ -58,7 +58,9 @@ async function load(){
   showApp();
   const pro=me.user.plan==='pro';
   $('who').textContent=me.user.email+' · '+(pro?'Pro план'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):'Безплатен план (до '+me.freeLimit+' сметки)');
-  $('proCard').hidden=pro||!(me.billing||me.revolut);$('portal').hidden=!pro||!me.billing||!me.user.portal;
+  $('proCard').hidden=pro||!(me.billing||me.revolut);$('portal').hidden=!pro||!me.user.portal;
+  $('proTerm').textContent=me.billing?'Отказваш по всяко време':'Плащаш веднъж за година, без автоматично подновяване';
+  $('revOr').textContent=me.billing?'Или с Revolut':'Плащане с Revolut';
   $('byCard').hidden=!me.billing;$('byRevolut').hidden=!me.revolut;
   if(me.revolut){$('revLink').href=me.revolut.link;$('revPrice').textContent=me.revolut.price?'('+me.revolut.price+')':''}
   render();

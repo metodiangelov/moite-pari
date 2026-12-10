@@ -21,7 +21,9 @@ function createApp(env = process.env) {
   const billing = Boolean(env.PADDLE_API_KEY && env.PADDLE_PRICE_ID && env.PADDLE_WEBHOOK_SECRET && env.PADDLE_CLIENT_TOKEN);
   // Paddle's test mode accepts made-up cards, so while it is on only the owner's test profile can buy.
   const sandbox = String(env.PADDLE_CLIENT_TOKEN || '').startsWith('test_');
-  const canBuy = u => billing && (!sandbox || u.email === String(env.PADDLE_TEST_EMAIL || '').trim().toLowerCase());
+  // Card payments are offered only with PADDLE_ON=1. Existing subscriptions keep working without it.
+  const selling = billing && env.PADDLE_ON === '1';
+  const canBuy = u => selling && (!sandbox || u.email === String(env.PADDLE_TEST_EMAIL || '').trim().toLowerCase());
   const mail = Boolean(env.RESEND_API_KEY && env.MAIL_FROM);
 
   const chat = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
@@ -146,7 +148,7 @@ function createApp(env = process.env) {
   }
 
   const state = async u => ({
-    user: { email: u.email, plan: u.plan, until: u.pro_until, portal: Boolean(u.stripe_customer) && !u.pro_until }, billing: canBuy(u),
+    user: { email: u.email, plan: u.plan, until: u.pro_until, portal: billing && Boolean(u.stripe_customer) && !u.pro_until }, billing: canBuy(u),
     revolut: revolut && { link: revolut, price: String(env.PRO_PRICE || '').trim() }, freeLimit: FREE_LIMIT,
     accounts: await all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
     snapshots: await all('SELECT date,total FROM snapshots WHERE user_id=? ORDER BY date', u.id),
@@ -267,7 +269,7 @@ function createApp(env = process.env) {
       await run('UPDATE chats SET last=? WHERE id=?', Date.now(), id);
     },
     'GET /api/challenge': () => challenge(),
-    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP, paddle: billing ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help: HELP, paddle: selling ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       checkHuman(body);

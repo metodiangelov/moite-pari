@@ -37,6 +37,8 @@
 `<script src="/help.js"></script>` в `public/privacy.html`.
 
 ## Плащания (Paddle)
+Бутонът за карта се показва само при `PADDLE_ON=1`.
+
 Първо в тестовия профил (sandbox-vendors.paddle.com):
 1. Catalog: продукт "Pro" с абонаментна цена. Копирай Price ID (`pri_...`).
 2. Checkout settings: Default payment link = `APP_URL/pay`.
