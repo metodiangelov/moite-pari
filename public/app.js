@@ -423,3 +423,14 @@ function goldDust(){
   }
 }
 setTimeout(goldDust,1500);setInterval(goldDust,10000);
+
+// Cards slide in softly the first time they are scrolled to. Only opacity and position move, which is cheap on weak phones.
+if(window.IntersectionObserver&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const seen=new IntersectionObserver(entries=>entries.forEach(e=>{
+    if(!e.isIntersecting)return;
+    seen.unobserve(e.target);e.target.classList.add('in');
+    // Both classes go afterwards, so the card is left exactly as it was.
+    setTimeout(()=>e.target.classList.remove('rise','in'),500);
+  }),{rootMargin:'0px 0px -30px 0px'});
+  document.querySelectorAll('#app>.card').forEach(c=>{c.classList.add('rise');seen.observe(c)});
+}
