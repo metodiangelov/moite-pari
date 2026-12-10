@@ -78,3 +78,6 @@ a{color:var(--acc)}
 .pay{text-align:center}.pay ul{display:inline-block;text-align:left}.pay .test{border:1px dashed var(--fill);border-radius:12px;padding:10px;font-size:14px}
 .spinner{width:42px;height:42px;margin:0 auto;border:4px solid var(--soft);border-top-color:var(--fill);border-radius:50%;animation:spin .8s linear infinite}
 .spinner[hidden],#again[hidden],.test[hidden]{display:none}@keyframes spin{to{transform:rotate(360deg)}}
+#byCard,#byRevolut{display:flex;flex-direction:column;gap:6px}#byCard[hidden],#byRevolut[hidden]{display:none}
+#byRevolut{border-top:1px solid var(--line);padding-top:10px}#byRevolut ol{margin:0;padding-left:20px}
+.rev{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:12px;border:1px solid var(--fill);font-weight:700;text-decoration:none}

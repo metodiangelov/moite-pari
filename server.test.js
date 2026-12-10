@@ -186,3 +186,29 @@ test('chat: visitor writes, the owner replies in Telegram', async t => {
   assert.deepEqual((await a('GET', '/api/chat')).data.messages.map(m => [m.mine, m.text]), [[true, 'Здравей'], [false, 'Отговор']]);
   assert.deepEqual((await b('GET', '/api/chat')).data.messages, []);
 });
+
+test('revolut: the user reports a payment and only the owner can activate the plan', async t => {
+  const sent = [];
+  const tg = require('node:http').createServer((req, res) => {
+    let raw = ''; req.on('data', c => raw += c); req.on('end', () => { sent.push(JSON.parse(raw).text); res.end('{"ok":true}'); });
+  });
+  await new Promise(ok => tg.listen(0, ok));
+  const { server, base, client } = await start({ TELEGRAM_BOT_TOKEN: '1:test', TELEGRAM_CHAT_ID: '42', REVOLUT_LINK: 'https://revolut.me/x',
+    TELEGRAM_API: 'http://127.0.0.1:' + tg.address().port });
+  t.after(() => { server.close(); tg.close(); tg.closeAllConnections(); });
+  const a = client();
+  await a('POST', '/api/register', user);
+  assert.equal((await a('POST', '/api/revolut-paid', {})).status, 200);
+  assert.match(sent[0], /\/pro test@example\.test/);
+  const secret = crypto.createHmac('sha256', '1:test').update('webhook').digest('hex');
+  const command = (from, text) => fetch(base + '/api/telegram', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': secret },
+    body: JSON.stringify({ message: { text, chat: { id: from } } }) });
+  const me = async () => (await a('GET', '/api/state')).data.user;
+  await command(7, '/pro ' + user.email);
+  assert.equal((await me()).plan, 'free');
+  await command(42, '/pro ' + user.email);
+  assert.equal((await me()).plan, 'pro');
+  assert.ok((await me()).until);
+  await command(42, '/free ' + user.email);
+  assert.equal((await me()).plan, 'free');
+});

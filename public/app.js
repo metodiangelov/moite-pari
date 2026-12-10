@@ -57,8 +57,10 @@ async function load(){
   accounts=me.accounts;snaps=me.snapshots;
   showApp();
   const pro=me.user.plan==='pro';
-  $('who').textContent=me.user.email+' · '+(pro?'Pro план':'Безплатен план (до '+me.freeLimit+' сметки)');
-  $('proCard').hidden=pro||!me.billing;$('portal').hidden=!pro||!me.billing;
+  $('who').textContent=me.user.email+' · '+(pro?'Pro план'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):'Безплатен план (до '+me.freeLimit+' сметки)');
+  $('proCard').hidden=pro||!(me.billing||me.revolut);$('portal').hidden=!pro||!me.billing||!me.user.portal;
+  $('byCard').hidden=!me.billing;$('byRevolut').hidden=!me.revolut;
+  if(me.revolut){$('revLink').href=me.revolut.link;$('revPrice').textContent=me.revolut.price?'('+me.revolut.price+')':''}
   render();
 }
 async function act(method,url,body,done,onError){
@@ -233,12 +235,16 @@ $('authForm').onsubmit=async e=>{
   }catch(err){$('authErr').textContent=err.message;resetHuman()} // a solved puzzle works only once
   finally{$('authBtn').disabled=false}
 };
+$('revPaid').onclick=async()=>{
+  const b=$('revPaid');b.disabled=true;
+  try{await api('POST','/api/revolut-paid',{});b.textContent='Получихме ✓';say('Благодарим! Pro се активира до 24 часа.')}catch(e){say(e.message);b.disabled=false}
+};
 $('upgrade').onclick=async()=>{
   const b=$('upgrade');b.disabled=true;b.textContent='Отварям плащането…';
-  try{location.href=(await api('POST','/api/checkout',{})).url}catch(e){say(e.message);b.disabled=false;b.textContent='Вземи Pro'}
+  try{location.href=(await api('POST','/api/checkout',{})).url}catch(e){say(e.message);b.disabled=false;b.textContent='Вземи Pro с карта'}
 };
 // Coming back with the browser's Back button must not leave the button stuck.
-addEventListener('pageshow',()=>{$('upgrade').disabled=false;$('upgrade').textContent='Вземи Pro'});
+addEventListener('pageshow',()=>{$('upgrade').disabled=false;$('upgrade').textContent='Вземи Pro с карта'});
 // After paying, Paddle tells the server a few seconds later, so look again until the plan changes.
 async function awaitPro(){
   history.replaceState(null,'','/');

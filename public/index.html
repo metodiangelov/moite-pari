@@ -83,8 +83,15 @@
   <div class="pro-card" id="proCard" hidden>
     <h3>⭐ Pro план</h3>
     <ul><li>Неограничен брой сметки: банки, брой, инвестиции, крипто</li><li>Отказваш по всяко време</li></ul>
-    <button id="upgrade" class="pri">Вземи Pro</button>
-    <span class="mut">Виждаш цената, преди да платиш. Плащането е през Paddle.</span>
+    <div id="byCard">
+      <button id="upgrade" class="pri">Вземи Pro с карта</button>
+      <span class="mut">Виждаш цената, преди да платиш. Плащането е през Paddle.</span>
+    </div>
+    <div id="byRevolut">
+      <b>Или с Revolut <span id="revPrice"></span></b>
+      <ol><li>Плати по линка и в бележката напиши имейла на профила си.</li><li>Натисни „Платих“. Pro се активира <b>до 24 часа</b>.</li></ol>
+      <div class="row"><a id="revLink" class="rev" target="_blank" rel="noopener">Плати с Revolut ↗</a><button id="revPaid" type="button">Платих</button></div>
+    </div>
   </div>
   <div class="row">
     <button id="portal">Управление на абонамента</button>

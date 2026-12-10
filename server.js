@@ -27,6 +27,9 @@ function createApp(env = process.env) {
   const chat = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   const CHAT_MS = 90 * 864e5;
 
+  // Manual payment. The owner activates the plan with a command to the Telegram bot.
+  const revolut = chat && /^https:\/\/\S+$/.test(String(env.REVOLUT_LINK || '').trim()) ? env.REVOLUT_LINK.trim() : null;
+
   const remote = Boolean(env.TURSO_DATABASE_URL && env.TURSO_AUTH_TOKEN);
   // The free Render plan erases local files, so refuse to run there without the online database.
   if (env.RENDER && !remote && !env.DB_PATH) throw new Error('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
@@ -47,7 +50,10 @@ function createApp(env = process.env) {
     'CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value TEXT NOT NULL)',
   ];
   let schema;
-  const ready = () => schema ||= (async () => { for (const sql of SCHEMA) await run(sql); })()
+  const ready = () => schema ||= (async () => {
+    for (const sql of SCHEMA) await run(sql);
+    await run('ALTER TABLE users ADD COLUMN pro_until TEXT').catch(() => {}); // fails once the column is there
+  })()
     .catch(e => { schema = null; throw e; });
   const sha = s => crypto.createHash('sha256').update(s).digest('hex');
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: env.TZ_NAME || 'Europe/Sofia' }).format(new Date());
@@ -102,7 +108,13 @@ function createApp(env = process.env) {
   const sessionToken = req => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
   async function currentUser(req) {
     const t = sessionToken(req);
-    return t && one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', sha(t), Date.now());
+    const u = t && await one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', sha(t), Date.now());
+    // A plan given by hand ends on its date.
+    if (u?.pro_until && u.pro_until < today()) {
+      await run("UPDATE users SET plan='free', pro_until=NULL WHERE id=?", u.id);
+      return { ...u, plan: 'free', pro_until: null };
+    }
+    return u;
   }
 
   function readRaw(req) {
@@ -134,7 +146,8 @@ function createApp(env = process.env) {
   }
 
   const state = async u => ({
-    user: { email: u.email, plan: u.plan }, billing: canBuy(u), freeLimit: FREE_LIMIT,
+    user: { email: u.email, plan: u.plan, until: u.pro_until, portal: Boolean(u.stripe_customer) && !u.pro_until }, billing: canBuy(u),
+    revolut: revolut && { link: revolut, price: String(env.PRO_PRICE || '').trim() }, freeLimit: FREE_LIMIT,
     accounts: await all('SELECT id,name,type,cur,balance,rate,updated FROM accounts WHERE user_id=?', u.id),
     snapshots: await all('SELECT date,total FROM snapshots WHERE user_id=? ORDER BY date', u.id),
   });
@@ -175,7 +188,7 @@ function createApp(env = process.env) {
     const { user_id, sig } = sub.custom_data || {};
     if (!user_id || sig !== await signUser(user_id)) return console.error('Paddle webhook: subscription without a matching profile', data.id);
     if (['active', 'trialing', 'past_due'].includes(sub.status)) {
-      await run("UPDATE users SET plan='pro', stripe_customer=? WHERE id=?", sub.customer_id, Number(user_id));
+      await run("UPDATE users SET plan='pro', stripe_customer=?, pro_until=NULL WHERE id=?", sub.customer_id, Number(user_id));
     } else {
       await run("UPDATE users SET plan='free' WHERE id=? AND stripe_customer=?", Number(user_id), sub.customer_id);
     }
@@ -196,10 +209,27 @@ function createApp(env = process.env) {
     return t && one('SELECT id FROM chats WHERE token=?', sha(t));
   };
 
+  async function planCommand([, name, address, months]) {
+    const email = address.toLowerCase();
+    const u = await one('SELECT id FROM users WHERE email=?', email);
+    if (!u) return say(`⚠️ Няма профил с имейл ${email}.`);
+    if (name.toLowerCase() === 'free') {
+      await run("UPDATE users SET plan='free', pro_until=NULL WHERE id=?", u.id);
+      return say(`✅ ${email} е на безплатния план.`);
+    }
+    const end = new Date(today() + 'T00:00:00Z');
+    end.setUTCMonth(end.getUTCMonth() + (Number(months) || 12));
+    const until = end.toISOString().slice(0, 10);
+    await run("UPDATE users SET plan='pro', pro_until=? WHERE id=?", until, u.id);
+    await say(`✅ ${email} е Pro до ${until.split('-').reverse().join('.')}.`);
+  }
+
   async function telegramWebhook(raw, secret) {
     if (sha(String(secret || '')) !== sha(hookSecret)) throw fail(401, 'Forbidden');
     const m = JSON.parse(raw).message;
     if (!m?.text || String(m.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) return;
+    const command = /^\/(pro|free)\s+(\S+@\S+)(?:\s+(\d{1,2}))?\s*$/i.exec(m.text);
+    if (command) return planCommand(command);
     const id = /\bchat:([a-f0-9]{16})\b/.exec(m.reply_to_message?.text || '')?.[1];
     if (!id) {
       if (!m.text.startsWith('/')) await say('ℹ️ За да отговориш, задръж върху съобщението на посетителя и избери Reply.');
@@ -318,10 +348,15 @@ function createApp(env = process.env) {
     'POST /api/delete-me': async ({ user, body, res }) => {
       rateLimit('del:' + user.id);
       if (!(await checkPassword(String(body.password || ''), user.pass))) throw fail(401, 'Грешна парола.');
-      if (user.plan === 'pro') throw fail(409, 'Първо прекрати абонамента от „Управление на абонамента“.');
+      if (user.plan === 'pro' && user.stripe_customer && !user.pro_until) throw fail(409, 'Първо прекрати абонамента от „Управление на абонамента“.');
       for (const table of ['sessions', 'resets', 'accounts', 'snapshots']) await run(`DELETE FROM ${table} WHERE user_id=?`, user.id);
       await run('DELETE FROM users WHERE id=?', user.id);
       res.setHeader('Set-Cookie', cookie('', 0));
+    },
+    'POST /api/revolut-paid': async ({ user }) => {
+      if (!revolut) throw fail(404, 'Not found');
+      rateLimit('revolut:' + user.id, 3, 60 * 60e3);
+      await say(`💶 Моите пари: ${user.email} казва, че е платил с Revolut.\nПровери в Revolut и ако парите са там, изпрати:\n\n/pro ${user.email}`);
     },
     'POST /api/checkout': async ({ user }) => {
       if (!canBuy(user)) throw fail(503, 'Плащанията още не са включени.');

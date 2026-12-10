@@ -30,3 +30,7 @@ services:
         sync: false
       - key: PADDLE_TEST_EMAIL
         sync: false
+      - key: REVOLUT_LINK
+        sync: false
+      - key: PRO_PRICE
+        sync: false
