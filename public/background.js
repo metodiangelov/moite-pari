@@ -11,7 +11,11 @@
   const box=make('div','bgc'),panel=make('div','bgc-panel'),slider=make('input'),label=make('span','mut'),toggle=make('button','','🎞️ Фон');
   slider.type='range';slider.min=0;slider.max=MAX;slider.setAttribute('aria-label','Сила на фоновото видео');
   toggle.type='button';toggle.setAttribute('aria-expanded','false');panel.hidden=true;
-  toggle.onclick=()=>{panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden))};
+  const open=on=>{panel.hidden=!on;toggle.setAttribute('aria-expanded',String(on))};
+  toggle.onclick=()=>open(panel.hidden);
+  // A click or tap anywhere else closes the slider, and so does Esc.
+  document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!toggle.contains(e.target))open(false)});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')open(false)});
   function apply(){
     slider.value=value;label.textContent=value?'Фон: '+value+'%':'Фонът е изключен';
     video.style.opacity=value/100;video.hidden=!value;
