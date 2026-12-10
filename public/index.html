@@ -78,7 +78,7 @@
   <form id="form">
     <label>Име<input name="name" required maxlength="60" placeholder="напр. ДСК разплащателна"></label>
     <label>Вид<select name="type"><option>Банка</option><option>Брой</option><option>Инвестиции</option><option>Крипто</option><option>Друго</option></select></label>
-    <label>Валута<select name="cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option><option>BTC</option><option>ETH</option><option>SOL</option><option>USDT</option></select></label>
+    <label><span>Валута <small>(или криптовалута)</small></span><select name="cur"><optgroup label="Валути"><option value="EUR">EUR · евро</option><option value="USD">USD · щатски долар</option><option value="GBP">GBP · британска лира</option><option value="CHF">CHF · швейцарски франк</option></optgroup><optgroup label="Криптовалути"><option value="BTC">BTC · Bitcoin</option><option value="ETH">ETH · Ethereum</option><option value="SOL">SOL · Solana</option><option value="USDT">USDT · Tether</option></optgroup></select></label>
     <label><span id="amountText">Сума</span><input name="balance" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
     <label id="rateL" hidden><span id="rateText"></span><input name="rate" inputmode="decimal"></label>
     <p class="mut" id="rateAuto" hidden></p>
