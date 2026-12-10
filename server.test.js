@@ -115,5 +115,5 @@ test('stripe webhook accepts only signed events', async t => {
 test('HEAD requests from uptime monitors succeed', async t => {
   const { server, base } = await start();
   t.after(() => server.close());
-  for (const url of ['/', '/api/config', '/favicon.ico', '/apple-touch-icon.png', '/site.webmanifest']) assert.equal((await fetch(base + url, { method: 'HEAD' })).status, 200);
+  for (const url of ['/', '/api/config', '/help.js', '/favicon.ico', '/apple-touch-icon.png', '/site.webmanifest']) assert.equal((await fetch(base + url, { method: 'HEAD' })).status, 200);
 });

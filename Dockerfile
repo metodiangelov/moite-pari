@@ -1,6 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json server.js db.js ./
+COPY package.json server.js db.js help.json ./
 COPY public ./public
 ENV DB_PATH=/data/data.db
 RUN mkdir /data && chown node /data

@@ -8,6 +8,7 @@ const database = require('./db');
 const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF'];
 const SESSION_MS = 30 * 864e5;
+const HELP = JSON.parse(fs.readFileSync(path.join(__dirname, 'help.json'), 'utf8'));
 
 function createApp(env = process.env) {
   const DB_PATH = env.DB_PATH || path.join(__dirname, 'data.db');
@@ -134,7 +135,7 @@ function createApp(env = process.env) {
   }
 
   const routes = {
-    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail }),
+    'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, help: HELP }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       const { email, password } = credentials(body);
@@ -235,7 +236,7 @@ function createApp(env = process.env) {
   };
 
   const files = {
-    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'],
+    '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css'], '/privacy': ['privacy.html', 'text/html'],
     '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };
@@ -246,7 +247,7 @@ function createApp(env = process.env) {
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-src https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const send = (status, data) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
