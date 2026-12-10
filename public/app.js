@@ -406,3 +406,20 @@ $('delForm').onsubmit=async e=>{
 if(location.hash.startsWith('#reset=')){resetToken=location.hash.slice(7);show('reset')}
 else if(location.hash==='#paid')awaitPro();
 else load();
+
+// A puff of gold dust from "Вход" every 10 seconds, for whichever of the two buttons is on screen.
+function goldDust(){
+  if(document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const from=[$('guestLogin'),$('tabLogin')].find(b=>b.offsetParent);
+  if(!from)return;
+  const r=from.getBoundingClientRect();
+  for(let i=0;i<28;i++){
+    const p=el('i',null,'dust'),size=3+Math.random()*5,angle=Math.random()*Math.PI*2,far=18+Math.random()*42;
+    const x=r.left+r.width*Math.random(),y=r.top+r.height*Math.random(),dx=Math.cos(angle)*far,dy=Math.sin(angle)*far;
+    p.style.cssText=`left:${x}px;top:${y}px;width:${size}px;height:${size}px`;
+    document.body.append(p);
+    p.animate([{transform:'translate(0,0) scale(.4)',opacity:0},{transform:`translate(${dx*.7}px,${dy*.7}px) scale(1)`,opacity:1,offset:.3},{transform:`translate(${dx}px,${dy+22}px) scale(.2)`,opacity:0}],
+      {duration:900+Math.random()*900,easing:'ease-out',fill:'forwards'}).onfinish=()=>p.remove();
+  }
+}
+setTimeout(goldDust,1500);setInterval(goldDust,10000);
