@@ -29,6 +29,7 @@ function showApp(){
   $('listHint').textContent='Натисни върху сума, за да я смениш. '+(guest?'Като гост нищо не се запазва.':'Записва се автоматично.');
   $('auth').hidden=true;$('app').hidden=false;
   $('guestBar').hidden=!guest;$('profile').hidden=guest;
+  document.body.dataset.screen=guest?'guest':'app';
 }
 // Guest changes live only in this page's memory, so a refresh clears them.
 function guestAct(method,url,body,done,onError){
@@ -171,7 +172,7 @@ let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>chart([
 
 const AUTH={login:['Вход','Влез'],register:['Регистрация','Създай профил'],forgot:['Забравена парола','Изпрати връзка'],reset:['Нова парола','Запази паролата']};
 function show(m){
-  mode=m;$('app').hidden=true;$('auth').hidden=false;$('authErr').textContent='';
+  mode=m;document.body.dataset.screen=m==='register'?'register':'login';$('app').hidden=true;$('auth').hidden=false;$('authErr').textContent='';
   const f=$('authForm').elements;
   $('authTitle').textContent=AUTH[m][0];$('authBtn').textContent=AUTH[m][1];
   $('emailL').hidden=m==='reset';f.email.disabled=m==='reset';

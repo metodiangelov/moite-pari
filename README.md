@@ -23,9 +23,18 @@
 Без двете променливи приложението не тръгва в Render, за да не се губят данни.
 
 ## Видео помощ
-Добави YouTube връзки в `help.json`, например:
-`[{"title": "Как се ползва", "url": "https://youtube.com/shorts/ID"}]`
-За хоризонтално видео добави `"wide": true`. Празен списък скрива прозорчето.
+Видеата са в `help.json`. Празен списък `[]` скрива прозорчето.
+
+    [
+      { "title": "Как се ползва", "url": "https://youtube.com/shorts/ID1" },
+      { "title": "Регистрация", "url": "https://youtube.com/shorts/ID2", "screen": "register" },
+      { "title": "Твоите сметки", "url": "https://youtu.be/ID3", "screen": "app", "wide": true }
+    ]
+
+`screen`: `guest` (без регистрация), `register`, `login`, `app` (след вход), `privacy`.
+Екран със свои видеа показва само тях; останалите показват видеата без `screen`.
+`wide`: за хоризонтално видео. На `privacy` прозорчето излиза само ако добавиш
+`<script src="/help.js"></script>` в `public/privacy.html`.
 
 ## Плащания (Stripe)
 1. Създай продукт с месечна цена и копирай Price ID.

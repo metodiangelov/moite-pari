@@ -1,10 +1,14 @@
 'use strict';
 // Video help in the bottom-right corner. The list comes from help.json; an empty list shows nothing.
+// A video may name a "screen": guest, register, login, app or privacy. A screen with its own
+// videos shows only those; every other screen shows the videos that name no screen.
 (async () => {
   const youtubeId = url => /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/.exec(url || '')?.[1];
   let videos = [];
   try { videos = (await (await fetch('/api/config')).json()).help.filter(v => youtubeId(v.url)); } catch { return; }
   if (!videos.length) return;
+  const screen = () => document.body.dataset.screen || (location.pathname === '/privacy' ? 'privacy' : '');
+  let list = [];
 
   const store = {
     get: () => { try { return localStorage.getItem('help_min') === '1'; } catch { return false; } },
@@ -19,10 +23,14 @@
 
   function draw() {
     root.replaceChildren();
+    const own = videos.filter(v => v.screen === screen());
+    list = own.length ? own : videos.filter(v => !v.screen);
+    root.hidden = !list.length;
+    if (!list.length) return;
     if (minimized) return root.append(button('help-fab pri', '▶', 'Покажи видео помощта', () => toggle(false)));
-    const v = videos[index % videos.length], title = v.title || 'Как се ползва';
+    const v = list[index % list.length], title = v.title || 'Как се ползва';
     const bar = make('div', 'help-bar');
-    if (videos.length > 1) bar.append(button('', `${(index % videos.length) + 1}/${videos.length} ›`, 'Следващо видео', () => { index++; playing = false; draw(); }));
+    if (list.length > 1) bar.append(button('', `${(index % list.length) + 1}/${list.length} ›`, 'Следващо видео', () => { index++; playing = false; draw(); }));
     bar.append(button('pri', 'Минимизирай', 'Минимизирай видео помощта', () => toggle(true)));
     const box = make('div', 'help-box' + (v.wide ? ' wide' : ''));
     if (playing) {
@@ -42,4 +50,6 @@
   }
   function toggle(min) { minimized = min; playing = false; store.set(min); draw(); }
   draw();
+  // Another screen starts from its first video, with nothing playing.
+  new MutationObserver(() => { index = 0; playing = false; draw(); }).observe(document.body, { attributes: true, attributeFilter: ['data-screen'] });
 })();
