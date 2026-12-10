@@ -1,0 +1,19 @@
+services:
+  - type: web
+    runtime: node
+    name: moite-pari
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/config
+    disk:
+      name: moite-pari-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.18.0
+      - key: DB_PATH
+        value: /var/data/data.db
+      - key: TRUST_PROXY
+        value: "1"

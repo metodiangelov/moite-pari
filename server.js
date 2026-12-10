@@ -11,7 +11,7 @@ const SESSION_MS = 30 * 864e5;
 
 function createApp(env = process.env) {
   const DB_PATH = env.DB_PATH || path.join(__dirname, 'data.db');
-  const APP_URL = (env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const APP_URL = (env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, '');
   const FREE_LIMIT = Number(env.FREE_LIMIT || 5);
   const secure = APP_URL.startsWith('https://');
   const billing = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET);
@@ -270,9 +270,10 @@ function createApp(env = process.env) {
         if (raw) { try { body = JSON.parse(raw) || {}; } catch { throw fail(400, 'Невалидни данни.'); } }
       }
       // Behind a reverse proxy set TRUST_PROXY=1, so that the limit is per visitor.
-      const ip = env.TRUST_PROXY === '1'
+      // Render serves through Cloudflare, which sets the visitor's address in this header.
+      const ip = (env.RENDER && req.headers['cf-connecting-ip']) || (env.TRUST_PROXY === '1'
         ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()
-        : req.socket.remoteAddress;
+        : req.socket.remoteAddress);
       const user = currentUser(req);
       if (authed[key] && !user) throw fail(401, 'Влез в профила си.');
       send(200, (await handler({ req, res, body, user, ip, id: m?.[2] })) || { ok: true });
