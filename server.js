@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const database = require('./db');
 
-const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
+const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго', 'Дълг'];
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF'];
 const COINS = ['BTC', 'ETH', 'SOL', 'USDT'];
 const CURRENCIES = [...FIAT, ...COINS];
@@ -159,7 +159,8 @@ function createApp(env = process.env) {
 
   function accountInput(b) {
     const name = String(b.name || '').trim();
-    const balance = Number(b.balance);
+    // A debt is kept as a positive amount and subtracted when adding up.
+    const balance = b.type === 'Дълг' ? Math.abs(Number(b.balance)) : Number(b.balance);
     const rate = b.cur === 'EUR' ? null : Number(b.rate);
     if (!name || name.length > 60) throw fail(400, 'Въведи име (до 60 знака).');
     if (!TYPES.includes(b.type) || !CURRENCIES.includes(b.cur)) throw fail(400, 'Невалиден вид или валута.');
@@ -431,9 +432,9 @@ function createApp(env = process.env) {
     'DELETE /api/accounts/:id': async ({ user, id }) => { await run('DELETE FROM accounts WHERE id=? AND user_id=?', id, user.id); },
     'POST /api/snapshots': async ({ user }) => {
       await refreshRates(user.id);
-      const rows = await all('SELECT cur,balance,rate FROM accounts WHERE user_id=?', user.id);
+      const rows = await all('SELECT type,cur,balance,rate FROM accounts WHERE user_id=?', user.id);
       if (!rows.length) throw fail(400, 'Първо добави сметка.');
-      const total = Math.round(rows.reduce((s, a) => s + a.balance * (a.cur === 'EUR' ? 1 : a.rate), 0) * 100) / 100;
+      const total = Math.round(rows.reduce((s, a) => s + (a.type === 'Дълг' ? -1 : 1) * a.balance * (a.cur === 'EUR' ? 1 : a.rate), 0) * 100) / 100;
       await run('INSERT INTO snapshots VALUES (?,?,?) ON CONFLICT(user_id,date) DO UPDATE SET total=excluded.total', user.id, today(), total);
     },
     'DELETE /api/snapshots/:date': async ({ user, id }) => { await run('DELETE FROM snapshots WHERE user_id=? AND date=?', user.id, id); },

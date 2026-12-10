@@ -271,3 +271,16 @@ test('password can be changed from the profile', async t => {
   assert.equal((await other('GET', '/api/state')).status, 401);
   assert.equal((await client()('POST', '/api/login', { ...user, password: 'New-password-2' })).status, 200);
 });
+
+test('a debt is subtracted from the total', async t => {
+  const { server, client } = await start();
+  t.after(() => server.close());
+  const a = client();
+  await a('POST', '/api/register', user);
+  await a('POST', '/api/accounts', { name: 'Банка', type: 'Банка', cur: 'EUR', balance: 1000 });
+  await a('POST', '/api/accounts', { name: 'Кредит', type: 'Дълг', cur: 'EUR', balance: -300 });
+  await a('POST', '/api/snapshots', {});
+  const mine = (await a('GET', '/api/state')).data;
+  assert.equal(mine.accounts.find(x => x.type === 'Дълг').balance, 300);
+  assert.equal(mine.snapshots[0].total, 700);
+});
