@@ -346,12 +346,22 @@ form.onsubmit=async e=>{
 $('del').onclick=async()=>{const b=$('del');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Натисни пак за изтриване';return}if(await act('DELETE','/api/accounts/'+editing.id))$('editor').close()};
 $('snapBtn').onclick=()=>act('POST','/api/snapshots',{},'Сумата за днес е записана ✓');
 $('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');iconText($('hideBtn'),h?'eye':'eye-off',h?'Покажи сумите':'Скрий сумите')};
+// Pasted into Excel this becomes a ready table: one column per account, in its own currency and in leva, with a total.
 $('copyBtn').onclick=async()=>{
-  // Tabs are what Excel splits into columns on paste; numbers use the decimal sign of the reader's own settings.
-  const dec=(1.5).toLocaleString().includes(',')?',':'.',n=(v,d)=>String(Math.round(v*10**d)/10**d).replace('.',dec);
-  const q=v=>String(v).replace(/[\t\r\n]+/g,' ').replace(/^[=+\-@]/,"'$&");
-  const csv=['Име','Вид','Валута','Салдо','В EUR','Обновена'].join('\t')+'\n'+accounts.map(a=>[q(a.name),q(a.type),a.cur,n(a.balance,8),n(inEur(a),2),a.updated].join('\t')).join('\n');
-  try{await navigator.clipboard.writeText(csv);say('Копирано. Постави го в Excel.')}catch(e){say('Копирането не е позволено тук.')}
+  const BGN=1.95583,FILL={'Банка':'#A9D08E','Брой':'#FFC000','Инвестиции':'#FFFF66','Крипто':'#9DC3E6','Благородни метали':'#F4B183','Друго':'#D9D9D9'};
+  const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const lv=v=>new Intl.NumberFormat('bg-BG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(v)+' лв.';
+  const d=new Date(),date=d.getDate()+'.'+(d.getMonth()+1)+'.'+d.getFullYear(),all=accounts.reduce((s,a)=>s+inEur(a)*BGN,0);
+  const head=[date,...accounts.map(a=>a.name+' - '+a.cur)],own=['Валути',...accounts.map(a=>qty(a.balance,a.cur))],bgn=['ОБЩО в BGN',...accounts.map(a=>lv(inEur(a)*BGN))];
+  const cell=(v,a,big)=>'<td style="text-align:center;font-weight:bold;border:1px solid #555;padding:6px'+(a?';background:'+(FILL[a.type]||'#D9D9D9'):'')+(big?';font-size:16pt':'')+'">'+esc(v)+'</td>';
+  const row=(r,big)=>'<tr>'+r.map((v,k)=>cell(v,k?accounts[k-1]:null,big&&k)).join('')+'</tr>';
+  const html='<table style="border-collapse:collapse">'+row(head)+row(own,1)+row(bgn,1)+'<tr><td colspan="2" style="font-weight:bold">ОБЩО ВСИЧКО</td><td colspan="2" style="font-weight:bold;font-size:16pt">'+esc(lv(all))+'</td></tr></table>';
+  const text=[head,own,bgn,['ОБЩО ВСИЧКО',lv(all)]].map(r=>r.join('\t')).join('\n');
+  try{
+    if(window.ClipboardItem)await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([text],{type:'text/plain'})})]);
+    else await navigator.clipboard.writeText(text);
+    say('Копирано. Постави го в Excel.');
+  }catch(e){say('Копирането не е позволено тук.')}
 };
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>chart([...snaps].sort((a,b)=>a.date.localeCompare(b.date))),150)});
 
