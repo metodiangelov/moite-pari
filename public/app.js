@@ -346,17 +346,16 @@ form.onsubmit=async e=>{
 $('del').onclick=async()=>{const b=$('del');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Натисни пак за изтриване';return}if(await act('DELETE','/api/accounts/'+editing.id))$('editor').close()};
 $('snapBtn').onclick=()=>act('POST','/api/snapshots',{},'Сумата за днес е записана ✓');
 $('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');iconText($('hideBtn'),h?'eye':'eye-off',h?'Покажи сумите':'Скрий сумите')};
-// Pasted into Excel this becomes a ready table: one column per account, in its own currency and in leva, with a total.
+// Pasted into Excel this becomes a ready table: one column per account, in its own currency and in euro, with a total.
 $('copyBtn').onclick=async()=>{
-  const BGN=1.95583,FILL={'Банка':'#A9D08E','Брой':'#FFC000','Инвестиции':'#FFFF66','Крипто':'#9DC3E6','Благородни метали':'#F4B183','Друго':'#D9D9D9'};
+  const FILL={'Банка':'#A9D08E','Брой':'#FFC000','Инвестиции':'#FFFF66','Крипто':'#9DC3E6','Благородни метали':'#F4B183','Друго':'#D9D9D9'};
   const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const lv=v=>new Intl.NumberFormat('bg-BG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(v)+' лв.';
-  const d=new Date(),date=d.getDate()+'.'+(d.getMonth()+1)+'.'+d.getFullYear(),all=accounts.reduce((s,a)=>s+inEur(a)*BGN,0);
-  const head=[date,...accounts.map(a=>a.name+' - '+a.cur)],own=['Валути',...accounts.map(a=>qty(a.balance,a.cur))],bgn=['ОБЩО в BGN',...accounts.map(a=>lv(inEur(a)*BGN))];
+    const d=new Date(),date=d.getDate()+'.'+(d.getMonth()+1)+'.'+d.getFullYear(),all=accounts.reduce((s,a)=>s+inEur(a),0);
+  const head=[date,...accounts.map(a=>a.name+' - '+a.cur)],own=['Сума',...accounts.map(a=>qty(a.balance,a.cur))],bgn=['В евро',...accounts.map(a=>eur(inEur(a)))];
   const cell=(v,a,big)=>'<td style="text-align:center;font-weight:bold;border:1px solid #555;padding:6px'+(a?';background:'+(FILL[a.type]||'#D9D9D9'):'')+(big?';font-size:16pt':'')+'">'+esc(v)+'</td>';
   const row=(r,big)=>'<tr>'+r.map((v,k)=>cell(v,k?accounts[k-1]:null,big&&k)).join('')+'</tr>';
-  const html='<table style="border-collapse:collapse">'+row(head)+row(own,1)+row(bgn,1)+'<tr><td colspan="2" style="font-weight:bold">ОБЩО ВСИЧКО</td><td colspan="2" style="font-weight:bold;font-size:16pt">'+esc(lv(all))+'</td></tr></table>';
-  const text=[head,own,bgn,['ОБЩО ВСИЧКО',lv(all)]].map(r=>r.join('\t')).join('\n');
+  const html='<table style="border-collapse:collapse">'+row(head)+row(own,1)+row(bgn,1)+'<tr><td colspan="2" style="font-weight:bold">ОБЩО ВСИЧКО</td><td colspan="2" style="font-weight:bold;font-size:16pt">'+esc(eur(all))+'</td></tr></table>';
+  const text=[head,own,bgn,['ОБЩО ВСИЧКО',eur(all)]].map(r=>r.join('\t')).join('\n');
   try{
     if(window.ClipboardItem)await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([text],{type:'text/plain'})})]);
     else await navigator.clipboard.writeText(text);
