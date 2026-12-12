@@ -92,6 +92,7 @@ async function act(method,url,body,done,onError){
 function render(){
   const t=total(),sorted=[...snaps].sort((a,b)=>a.date.localeCompare(b.date));
   $('total').textContent=eur(t);
+  splitView();
   // The change for the month: against the last record before this month, otherwise the last earlier one.
   const past=[...sorted].reverse(),prev=past.find(s=>s.date<today().slice(0,8)+'01')||past.find(s=>s.date<today());
   const change=prev?t-prev.total:0;
@@ -220,6 +221,22 @@ $('spend').onchange=()=>{
   if(!guest)try{localStorage.setItem(spendKey(),guestSpend)}catch(e){}
   $('spend').blur();runway(total());
 };
+// The total, told apart: ordinary money, precious metals and crypto.
+function splitView(){
+  const box=$('split');box.replaceChildren();
+  const money=accounts.filter(a=>!small(a.cur)),metal=accounts.filter(a=>a.cur in METALS),crypto=accounts.filter(a=>COINS.includes(a.cur));
+  if(!metal.length&&!crypto.length)return; // nothing to tell apart
+  const sum=list=>list.reduce((s,a)=>s+inEur(a),0);
+  const by=list=>{const m={};list.forEach(a=>m[a.cur]=(m[a.cur]||0)+(Number(a.balance)||0));return Object.entries(m)};
+  const tile=(iconName,title,list,detail)=>{
+    if(!list.length)return;
+    const d=el('div',null,'tile'),head=el('div',null,'tile-h');head.append(icon(iconName),el('span',title));
+    d.append(head,el('b',eur(sum(list))),el('span',detail,'tile-d'));box.append(d);
+  };
+  tile('banknote','В пари',money,money.length+(money.length===1?' сметка':' сметки'));
+  tile('trophy','Благородни метали',metal,by(metal).map(([c,v])=>METALS[c]+' '+grams(v)+' г').join(', '));
+  tile('bitcoin','Криптовалута',crypto,by(crypto).map(([c,v])=>qty(v,c)+' '+c).join(', '));
+}
 const badgeIcon=shape=>{const s=el('span',null,'badge-ico');s.append(icon(shape));return s};
 function badges(t,sorted){
   const months=new Set(sorted.map(s=>s.date.slice(0,7))).size,kinds=new Set(accounts.filter(a=>inEur(a)>0).map(a=>a.type)).size;
