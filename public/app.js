@@ -9,6 +9,12 @@ const COINS=['BTC','ETH','SOL','USDT'],METALS={XAU:'злато',XAG:'сребр�
 const small=cur=>COINS.includes(cur)||cur in METALS;
 const grams=v=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:3}).format(v);
 const qty=(v,cur)=>COINS.includes(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):cur in METALS?grams(v):num(v);
+// The line under an account's name: its kind and currency, and for gold or silver the weight in troy ounces too.
+const subtitle=a=>{
+  if(!(a.cur in METALS))return a.type+(a.cur==='EUR'?'':' · '+a.cur);
+  const oz='≈ '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(a.balance/OUNCE)+' тр. унц.',metal=METALS[a.cur];
+  return a.type==='Благородни метали'?metal[0].toUpperCase()+metal.slice(1)+' · '+oz:a.type+' · '+metal+' · '+oz;
+};
 const parseAmount=(s,cur)=>{if(!small(cur))return parse(s);const t=String(s).replace(/\s/g,'').replace(',','.');return t===''?NaN:Number(t)};
 const rateOf=a=>a.cur==='EUR'?1:Number(a.rate)||0;
 const inEur=a=>(Number(a.balance)||0)*rateOf(a);
@@ -20,7 +26,7 @@ const days=s=>Math.floor((Date.parse(today())-Date.parse(s))/864e5);
 const parse=s=>{let t=String(s).replace(/[\s€]/g,'');if(t.includes(',')||/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'').replace(',','.');return t===''?NaN:Number(t)};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 let st;const say=t=>{clearTimeout(st);$('status').textContent=t||'';if(t)st=setTimeout(()=>$('status').textContent='',4000)};
-const ICONS={'Банка':'landmark','Брой':'banknote','Инвестиции':'trending-up','Крипто':'bitcoin','Друго':'briefcase'};
+const ICONS={'Банка':'landmark','Брой':'banknote','Инвестиции':'trending-up','Крипто':'bitcoin','Благородни метали':'coins','Друго':'briefcase'};
 const kindIcon=type=>icon(ICONS[type]||'briefcase');
 
 async function api(method,url,body){
@@ -105,7 +111,7 @@ function render(){
     if(!accounts.length)list.append(el('p','Още няма сметки. Натисни „Добави“.','mut'));
     [...accounts].sort((a,b)=>inEur(b)-inEur(a)).forEach(a=>{
       const row=el('div',null,'acc'),left=el('div');
-      left.append(el('div',a.name,'name'),el('div',a.type+(a.cur in METALS?' · '+METALS[a.cur]+' · ≈ '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(a.balance/OUNCE)+' тр. унц.':a.cur==='EUR'?'':' · '+a.cur),'mut'));
+      left.append(el('div',a.name,'name'),el('div',subtitle(a),'mut'));
       const old=days(a.updated);
       const stamp=el('div',old>30?'не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut');
       if(old>30)stamp.prepend(icon('triangle-alert'));
@@ -145,7 +151,7 @@ function render(){
 const SVG='http://www.w3.org/2000/svg';
 const shape=(t,at)=>{const e=document.createElementNS(SVG,t);for(const k in at)e.setAttribute(k,at[k]);return e};
 // Each kind keeps its own colour, whatever its share is.
-const KIND_CLASS={'Банка':'k1','Брой':'k2','Инвестиции':'k3','Крипто':'k4','Друго':'k5'};
+const KIND_CLASS={'Банка':'k1','Брой':'k2','Инвестиции':'k3','Крипто':'k4','Благородни метали':'k6','Друго':'k5'};
 function pie(t){
   const box=$('pie');box.replaceChildren();
   const by={};accounts.forEach(a=>by[a.type]=(by[a.type]||0)+inEur(a));
@@ -224,7 +230,9 @@ $('spend').onchange=()=>{
 // The total, told apart: ordinary money, precious metals and crypto.
 function splitView(){
   const box=$('split');box.replaceChildren();
-  const money=accounts.filter(a=>!small(a.cur)),metal=accounts.filter(a=>a.cur in METALS),crypto=accounts.filter(a=>COINS.includes(a.cur));
+  // The currency decides first; an account kept in euro but filed as metals or crypto belongs with them too.
+  const kindOf=a=>a.cur in METALS?'metal':COINS.includes(a.cur)?'crypto':a.type==='Благородни метали'?'metal':a.type==='Крипто'?'crypto':'money';
+  const money=accounts.filter(a=>kindOf(a)==='money'),metal=accounts.filter(a=>kindOf(a)==='metal'),crypto=accounts.filter(a=>kindOf(a)==='crypto');
   if(!metal.length&&!crypto.length)return; // nothing to tell apart
   const sum=list=>list.reduce((s,a)=>s+inEur(a),0);
   const by=list=>{const m={};list.forEach(a=>m[a.cur]=(m[a.cur]||0)+(Number(a.balance)||0));return Object.entries(m)};
@@ -234,7 +242,7 @@ function splitView(){
     d.append(head,el('b',eur(sum(list))),el('span',detail,'tile-d'));box.append(d);
   };
   tile('banknote','В пари',money,money.length+(money.length===1?' сметка':' сметки'));
-  tile('trophy','Благородни метали',metal,by(metal).map(([c,v])=>METALS[c]+' '+grams(v)+' г').join(', '));
+  tile('coins','Благородни метали',metal,by(metal).map(([c,v])=>c in METALS?METALS[c]+' '+grams(v)+' г':qty(v,c)+' '+c).join(', '));
   tile('bitcoin','Криптовалута',crypto,by(crypto).map(([c,v])=>qty(v,c)+' '+c).join(', '));
 }
 const badgeIcon=shape=>{const s=el('span',null,'badge-ico');s.append(icon(shape));return s};
@@ -312,7 +320,9 @@ const rateVis=()=>{
 };
 // Tapping a filled amount selects it, so the new one is typed straight over it.
 F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
-F.cur.onchange=()=>{if(F.cur.value in METALS&&F.type.value==='Банка')F.type.value='Инвестиции';rateVis()};
+// Gold and silver go with their own kind, and that kind suggests gold when the currency is still the euro.
+F.cur.onchange=()=>{if(F.cur.value in METALS&&F.type.value==='Банка')F.type.value='Благородни метали';rateVis()};
+F.type.onchange=()=>{if(F.type.value==='Благородни метали'&&F.cur.value==='EUR')F.cur.value='XAU';rateVis()};
 F.unit.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
@@ -337,8 +347,10 @@ $('del').onclick=async()=>{const b=$('del');if(!b.dataset.sure){b.dataset.sure=1
 $('snapBtn').onclick=()=>act('POST','/api/snapshots',{},'Сумата за днес е записана ✓');
 $('hideBtn').onclick=()=>{const h=document.body.classList.toggle('hide');iconText($('hideBtn'),h?'eye':'eye-off',h?'Покажи сумите':'Скрий сумите')};
 $('copyBtn').onclick=async()=>{
-  const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
-  const csv=['Име;Вид;Валута;Салдо;В EUR;Обновена',...accounts.map(a=>[q(a.name),q(a.type),q(a.cur),qty(a.balance,a.cur),num(inEur(a)),a.updated].join(';'))].join('\n');
+  // Tabs are what Excel splits into columns on paste; numbers use the decimal sign of the reader's own settings.
+  const dec=(1.5).toLocaleString().includes(',')?',':'.',n=(v,d)=>String(Math.round(v*10**d)/10**d).replace('.',dec);
+  const q=v=>String(v).replace(/[\t\r\n]+/g,' ').replace(/^[=+\-@]/,"'$&");
+  const csv=['Име','Вид','Валута','Салдо','В EUR','Обновена'].join('\t')+'\n'+accounts.map(a=>[q(a.name),q(a.type),a.cur,n(a.balance,8),n(inEur(a),2),a.updated].join('\t')).join('\n');
   try{await navigator.clipboard.writeText(csv);say('Копирано. Постави го в Excel.')}catch(e){say('Копирането не е позволено тук.')}
 };
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>chart([...snaps].sort((a,b)=>a.date.localeCompare(b.date))),150)});

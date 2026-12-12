@@ -307,3 +307,29 @@ test('gold and silver are priced per gram from the dollar price', async t => {
   assert.equal(mine.accounts[0].balance, 2);
   assert.equal(mine.rates.rates.XAG, undefined);
 });
+
+test('precious metals are a kind of their own; old gold accounts move there only once', async t => {
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mp-'));
+  const DB_PATH = path.join(dir, 'db.sqlite');
+  const first = await start({ DB_PATH });
+  const a = first.client();
+  await a('POST', '/api/register', user);
+  assert.equal((await a('POST', '/api/accounts', { name: 'Злато', type: 'Благородни метали', cur: 'XAU', balance: 2, rate: 100 })).status, 200);
+  first.server.close();
+  const raw = new DatabaseSync(DB_PATH);
+  raw.exec("UPDATE accounts SET type='Инвестиции'; DELETE FROM meta WHERE name='metals_kind'");
+  raw.close();
+  const second = await start({ DB_PATH });
+  const b = second.client();
+  await b('POST', '/api/login', user);
+  const [acc] = (await b('GET', '/api/state')).data.accounts;
+  assert.equal(acc.type, 'Благородни метали');
+  assert.equal((await b('PUT', '/api/accounts/' + acc.id, { name: 'Злато', type: 'Инвестиции', cur: 'XAU', balance: 2, rate: 100 })).status, 200);
+  second.server.close();
+  const third = await start({ DB_PATH });
+  t.after(() => { third.server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const c = third.client();
+  await c('POST', '/api/login', user);
+  assert.equal((await c('GET', '/api/state')).data.accounts[0].type, 'Инвестиции');
+});

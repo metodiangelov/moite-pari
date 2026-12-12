@@ -80,8 +80,8 @@ a{color:var(--acc)}
 #byRevolut{border-top:1px solid var(--line);padding-top:10px}#byRevolut ol{margin:0;padding-left:20px}
 .rev{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;border-radius:12px;border:1px solid var(--fill);font-weight:700;text-decoration:none}
 /* chart colours: checked for colour-blind separation on both card surfaces */
-.k1{stroke:#a87b00;background:#a87b00}.k2{stroke:#007a5a;background:#007a5a}.k3{stroke:#3b82e0;background:#3b82e0}.k4{stroke:#c2408a;background:#c2408a}.k5{stroke:#6b3fb5;background:#6b3fb5}
-circle.k1,circle.k2,circle.k3,circle.k4,circle.k5{background:none}
+.k1{stroke:#a87b00;background:#a87b00}.k2{stroke:#007a5a;background:#007a5a}.k3{stroke:#3b82e0;background:#3b82e0}.k4{stroke:#c2408a;background:#c2408a}.k5{stroke:#6b3fb5;background:#6b3fb5}.k6{stroke:#ab3511;background:#ab3511}
+circle.k1,circle.k2,circle.k3,circle.k4,circle.k5,circle.k6{background:none}
 #pie{display:flex;gap:18px;align-items:center;flex-wrap:wrap;justify-content:center;margin-top:12px}
 .ring{position:relative;width:170px;flex:none}.ring svg{display:block;width:100%}
 .pie-mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}.pie-mid b{font-size:22px}

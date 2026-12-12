@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const database = require('./db');
 
-const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
+const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Благородни метали', 'Друго'];
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF'];
 const COINS = ['BTC', 'ETH', 'SOL', 'USDT'];
 const METALS = ['XAU', 'XAG']; // gold and silver; a balance is kept in grams and the rate is euro per gram
@@ -80,6 +80,11 @@ function createApp(env = process.env) {
     await run('ALTER TABLE users ADD COLUMN pro_until TEXT').catch(() => {}); // fails once the column is there
     // The separate "debt" kind was removed. Anything saved with it stays subtracted, as a negative amount.
     await run("UPDATE accounts SET type='Друго', balance=-balance WHERE type='Дълг'");
+    // Gold and silver were filed under another kind before "precious metals" existed. Moved once, so a later choice is kept.
+    if (!await one("SELECT 1 AS done FROM meta WHERE name='metals_kind'")) {
+      await run("UPDATE accounts SET type='Благородни метали' WHERE cur IN ('XAU','XAG')");
+      await run("INSERT OR IGNORE INTO meta VALUES ('metals_kind', '1')");
+    }
   })()
     .catch(e => { schema = null; throw e; });
   const sha = s => crypto.createHash('sha256').update(s).digest('hex');
