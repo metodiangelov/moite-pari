@@ -556,7 +556,8 @@ function createApp(env = process.env) {
           res.setHeader('Content-Security-Policy', "default-src 'self' https://*.paddle.com; style-src 'self' 'unsafe-inline' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; frame-ancestors 'none'; base-uri 'none'");
           res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
         }
-        res.writeHead(200, { 'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8' });
+        // Pages and scripts are always asked for again, so a new version is never hidden behind an old copy in the browser.
+        res.writeHead(200, { 'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8', 'Cache-Control': type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache' });
         return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
       }
       if (url === '/api/paddle-webhook' && req.method === 'POST') {

@@ -325,15 +325,16 @@ const rateVis=()=>{
 // Tapping a filled amount selects it, so the new one is typed straight over it.
 F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
 // Gold and silver go with their own kind, and that kind suggests gold when the currency is still the euro.
-let autoCur=null; // the currency the kind chose by itself, so it can be taken back when the kind changes again
-F.cur.onchange=()=>{autoCur=null;setTimeout(()=>{if(F.cur.value==='OTHER'&&!F.other.value)F.other.focus()});if(F.type.value==='Банка')F.type.value=F.cur.value in METALS?'Благородни метали':COINS.includes(F.cur.value)?'Крипто':'Банка';rateVis()};
+F.cur.onchange=()=>{setTimeout(()=>{if(F.cur.value==='OTHER'&&!F.other.value)F.other.focus()});if(F.type.value==='Банка')F.type.value=F.cur.value in METALS?'Благородни метали':COINS.includes(F.cur.value)?'Крипто':'Банка';rateVis()};
+// A different kind takes back a crypto or metal currency that no longer fits it, and suggests its own when the currency is still the euro.
 F.type.onchange=()=>{
-  if(F.cur.value==='EUR'||F.cur.value===autoCur){const want=F.type.value==='Благородни метали'?'XAU':F.type.value==='Крипто'?'BTC':'EUR';F.cur.value=want;autoCur=want==='EUR'?null:want}
+  const c=F.cur.value,own=COINS.includes(c)?'Крипто':c in METALS?'Благородни метали':null;
+  if(c==='EUR'||(own&&own!==F.type.value))F.cur.value=F.type.value==='Благородни метали'?'XAU':F.type.value==='Крипто'?'BTC':'EUR';
   rateVis();
 };
 F.unit.onchange=rateVis;F.other.oninput=rateVis;
 function openEd(a){
-  editing=a||null;form.reset();autoCur=null;$('ferr').textContent='';
+  editing=a||null;form.reset();$('ferr').textContent='';
   if(a){F['name'].value=a.name;F.type.value=a.type;const listed=[...F.cur.options].some(o=>o.value===a.cur);F.cur.value=listed?a.cur:'OTHER';F.other.value=listed?'':a.cur;F.balance.value=qty(a.balance,a.cur);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
   $('edTitle').textContent=a?'Редактиране на сметка':'Нова сметка';
   $('del').hidden=!a;$('del').textContent='Изтрий сметката';delete $('del').dataset.sure;
