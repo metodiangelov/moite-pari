@@ -6,9 +6,10 @@ const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
 // Coins are counted in small pieces, so they keep 8 decimals and a dot is never a thousands separator.
 const COINS=['BTC','ETH','SOL','USDT'],METALS={XAU:'злато',XAG:'сребро'},OUNCE=31.1034768;
 // Metals are counted in grams; a troy ounce is shown next to them.
-const small=cur=>COINS.includes(cur)||cur in METALS;
+const KNOWN=['EUR','USD','GBP','CHF',...COINS,'XAU','XAG'],custom=cur=>!KNOWN.includes(cur); // a name the person made up
+const small=cur=>COINS.includes(cur)||cur in METALS||custom(cur);
 const grams=v=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:3}).format(v);
-const qty=(v,cur)=>COINS.includes(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):cur in METALS?grams(v):num(v);
+const qty=(v,cur)=>COINS.includes(cur)||custom(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):cur in METALS?grams(v):num(v);
 // The line under an account's name: its kind and currency, and for gold or silver the weight in troy ounces too.
 const subtitle=a=>{
   if(!(a.cur in METALS))return a.type+(a.cur==='EUR'?'':' · '+a.cur);
@@ -310,27 +311,30 @@ function chart(data){
 
 const form=$('form'),F=form.elements;
 // With a rate from the ECB there is nothing to type; the field stays for the days when it cannot be reached.
+// The code of the chosen currency; for "other" it is what was typed (a known code typed in small letters still counts).
+const curCode=()=>{if(F.cur.value!=='OTHER')return F.cur.value;const t=F.other.value.trim();return KNOWN.includes(t.toUpperCase())||/^[a-z]{2,6}$/.test(t)?t.toUpperCase():t};
 const rateVis=()=>{
-  const cur=F.cur.value,auto=rates.rates[cur],metal=cur in METALS;
-  $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е '+(metal?'1 грам ':'1 ')+(metal?METALS[cur]:cur)+'?';
-  $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?(metal?'1 г '+METALS[cur]:'1 '+cur)+' = '+String(auto).replace('.',',')+' € ('+(metal?'борсова цена':COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
+  const other=F.cur.value==='OTHER',cur=curCode(),mine=custom(cur),auto=mine?0:rates.rates[cur],metal=cur in METALS;
+  $('otherL').hidden=!other;F.other.placeholder=F.type.value==='Благородни метали'?'напр. мед, бронз':F.type.value==='Крипто'?'напр. XRP':'напр. BGN, акции';
+  $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent=mine?'Колко евро струва 1 '+(cur||'единица')+'?':'Колко евро е '+(metal?'1 грам ':'1 ')+(metal?METALS[cur]:cur)+'?';
+  $('rateAuto').hidden=!auto&&!mine;$('rateAuto').textContent=mine?'За това няма автоматична цена. Въведи я ти и я променяй от молива, когато се промени.':auto?(metal?'1 г '+METALS[cur]:'1 '+cur)+' = '+String(auto).replace('.',',')+' € ('+(metal?'борсова цена':COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
   $('unitL').hidden=!metal;if(!metal)F.unit.value='g';
-  $('amountText').textContent=metal?'Колко '+(F.unit.value==='oz'?'тройунции':'грама')+' имаш':COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
-  F.balance.placeholder=metal?'напр. 2':COINS.includes(cur)?'напр. 0,015':'0,00';
+  $('amountText').textContent=metal?'Колко '+(F.unit.value==='oz'?'тройунции':'грама')+' имаш':mine?'Колко '+(cur||'единици')+' имаш':COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
+  F.balance.placeholder=metal?'напр. 2':mine?'напр. 100':COINS.includes(cur)?'напр. 0,015':'0,00';
 };
 // Tapping a filled amount selects it, so the new one is typed straight over it.
 F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
 // Gold and silver go with their own kind, and that kind suggests gold when the currency is still the euro.
 let autoCur=null; // the currency the kind chose by itself, so it can be taken back when the kind changes again
-F.cur.onchange=()=>{autoCur=null;if(F.type.value==='Банка')F.type.value=F.cur.value in METALS?'Благородни метали':COINS.includes(F.cur.value)?'Крипто':'Банка';rateVis()};
+F.cur.onchange=()=>{autoCur=null;setTimeout(()=>{if(F.cur.value==='OTHER'&&!F.other.value)F.other.focus()});if(F.type.value==='Банка')F.type.value=F.cur.value in METALS?'Благородни метали':COINS.includes(F.cur.value)?'Крипто':'Банка';rateVis()};
 F.type.onchange=()=>{
   if(F.cur.value==='EUR'||F.cur.value===autoCur){const want=F.type.value==='Благородни метали'?'XAU':F.type.value==='Крипто'?'BTC':'EUR';F.cur.value=want;autoCur=want==='EUR'?null:want}
   rateVis();
 };
-F.unit.onchange=rateVis;
+F.unit.onchange=rateVis;F.other.oninput=rateVis;
 function openEd(a){
   editing=a||null;form.reset();autoCur=null;$('ferr').textContent='';
-  if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=qty(a.balance,a.cur);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
+  if(a){F['name'].value=a.name;F.type.value=a.type;const listed=[...F.cur.options].some(o=>o.value===a.cur);F.cur.value=listed?a.cur:'OTHER';F.other.value=listed?'':a.cur;F.balance.value=qty(a.balance,a.cur);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
   $('edTitle').textContent=a?'Редактиране на сметка':'Нова сметка';
   $('del').hidden=!a;$('del').textContent='Изтрий сметката';delete $('del').dataset.sure;
   rateVis();$('editor').showModal();F['name'].focus();
@@ -339,7 +343,9 @@ $('addBtn').onclick=()=>openEd();
 $('cancel').onclick=()=>{$('editor').close()};
 form.onsubmit=async e=>{
   e.preventDefault();
-  const cur=F.cur.value,entered=!editing&&!F.balance.value.trim()?0:parseAmount(F.balance.value,cur),balance=F.unit.value==='oz'?Math.round(entered*OUNCE*1e4)/1e4:entered,rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
+  const cur=curCode();
+  if(F.cur.value==='OTHER'&&!cur){$('ferr').textContent='Напиши как се казва.';return}
+  const entered=!editing&&!F.balance.value.trim()?0:parseAmount(F.balance.value,cur),balance=F.unit.value==='oz'?Math.round(entered*OUNCE*1e4)/1e4:entered,rate=cur==='EUR'?null:(custom(cur)?0:rates.rates[cur])||Number(F.rate.value.trim().replace(',','.'));
   $('ferr').textContent='';
   if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
   if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}

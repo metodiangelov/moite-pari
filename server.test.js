@@ -333,3 +333,18 @@ test('precious metals are a kind of their own; old gold accounts move there only
   await c('POST', '/api/login', user);
   assert.equal((await c('GET', '/api/state')).data.accounts[0].type, 'Инвестиции');
 });
+
+test('a currency the person names is accepted with a price typed by hand', async t => {
+  const { server, client } = await start();
+  t.after(() => server.close());
+  const a = client();
+  await a('POST', '/api/register', user);
+  const post = body => a('POST', '/api/accounts', { name: 'Тест', type: 'Крипто', balance: 100, ...body });
+  assert.equal((await post({ cur: 'XRP', rate: 0.5 })).status, 200);
+  assert.equal((await post({ cur: 'мед', type: 'Благородни метали', rate: 8 })).status, 200);
+  assert.equal((await post({ cur: 'XRP' })).status, 400);
+  assert.equal((await post({ cur: 'constructor', rate: 1 })).status, 400);
+  assert.equal((await post({ cur: '<b>', rate: 1 })).status, 400);
+  const { accounts } = (await a('GET', '/api/state')).data;
+  assert.deepEqual(accounts.map(x => [x.cur, x.rate]).sort(), [['XRP', 0.5], ['мед', 8]]);
+});

@@ -169,12 +169,14 @@ function createApp(env = process.env) {
   function accountInput(b) {
     const name = String(b.name || '').trim();
     const balance = Number(b.balance);
-    const rate = b.cur === 'EUR' ? null : Number(b.rate);
+    // Besides the listed currencies, a person may name their own (an altcoin, copper): its price in euro is then typed by hand.
+    const cur = typeof b.cur === 'string' ? b.cur.trim() : '';
+    const rate = cur === 'EUR' ? null : Number(b.rate);
     if (!name || name.length > 60) throw fail(400, 'Въведи име (до 60 знака).');
-    if (!TYPES.includes(b.type) || !CURRENCIES.includes(b.cur)) throw fail(400, 'Невалиден вид или валута.');
+    if (!TYPES.includes(b.type) || !(CURRENCIES.includes(cur) || (/^[\p{L}\p{N} ._-]{1,12}$/u.test(cur) && !(cur in Object.prototype)))) throw fail(400, 'Невалиден вид или валута.');
     if (b.balance === '' || b.balance == null || !Number.isFinite(balance) || Math.abs(balance) > 1e12) throw fail(400, 'Невалидна сума.');
     if (rate !== null && !(rate > 0 && rate < 1e6)) throw fail(400, 'Въведи курс към евро.');
-    return { name, type: b.type, cur: b.cur, balance, rate };
+    return { name, type: b.type, cur, balance, rate };
   }
 
   // Reference rates of the European Central Bank: how many euro one unit is worth. Cached, and nothing about users is sent.
