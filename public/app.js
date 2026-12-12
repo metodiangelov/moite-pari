@@ -329,7 +329,8 @@ F.cur.onchange=()=>{setTimeout(()=>{if(F.cur.value==='OTHER'&&!F.other.value)F.o
 // A different kind takes back a crypto or metal currency that no longer fits it, and suggests its own when the currency is still the euro.
 F.type.onchange=()=>{
   const c=F.cur.value,own=COINS.includes(c)?'Крипто':c in METALS?'Благородни метали':null;
-  if(c==='EUR'||(own&&own!==F.type.value))F.cur.value=F.type.value==='Благородни метали'?'XAU':F.type.value==='Крипто'?'BTC':'EUR';
+  const t=F.type.value,unused=c==='OTHER'&&!F.other.value.trim()&&['Банка','Брой','Инвестиции'].includes(t); // "other" chosen but nothing typed yet
+  if(c==='EUR'||unused||(own&&own!==t))F.cur.value=F.type.value==='Благородни метали'?'XAU':F.type.value==='Крипто'?'BTC':'EUR';
   rateVis();
 };
 F.unit.onchange=rateVis;F.other.oninput=rateVis;
