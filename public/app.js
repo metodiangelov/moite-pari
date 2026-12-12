@@ -321,8 +321,8 @@ const rateVis=()=>{
 // Tapping a filled amount selects it, so the new one is typed straight over it.
 F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
 // Gold and silver go with their own kind, and that kind suggests gold when the currency is still the euro.
-F.cur.onchange=()=>{if(F.cur.value in METALS&&F.type.value==='Банка')F.type.value='Благородни метали';rateVis()};
-F.type.onchange=()=>{if(F.type.value==='Благородни метали'&&F.cur.value==='EUR')F.cur.value='XAU';rateVis()};
+F.cur.onchange=()=>{if(F.type.value==='Банка')F.type.value=F.cur.value in METALS?'Благородни метали':COINS.includes(F.cur.value)?'Крипто':'Банка';rateVis()};
+F.type.onchange=()=>{if(F.cur.value==='EUR')F.cur.value=F.type.value==='Благородни метали'?'XAU':F.type.value==='Крипто'?'BTC':'EUR';rateVis()};
 F.unit.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
