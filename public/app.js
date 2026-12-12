@@ -4,9 +4,12 @@ const $=id=>document.getElementById(id);
 const eur=n=>new Intl.NumberFormat('bg-BG',{style:'currency',currency:'EUR'}).format(n);
 const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
 // Coins are counted in small pieces, so they keep 8 decimals and a dot is never a thousands separator.
-const COINS=['BTC','ETH','SOL','USDT'];
-const qty=(v,cur)=>COINS.includes(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):num(v);
-const parseAmount=(s,cur)=>{if(!COINS.includes(cur))return parse(s);const t=String(s).replace(/\s/g,'').replace(',','.');return t===''?NaN:Number(t)};
+const COINS=['BTC','ETH','SOL','USDT'],METALS={XAU:'злато',XAG:'сребро'},OUNCE=31.1034768;
+// Metals are counted in grams; a troy ounce is shown next to them.
+const small=cur=>COINS.includes(cur)||cur in METALS;
+const grams=v=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:3}).format(v);
+const qty=(v,cur)=>COINS.includes(cur)?new Intl.NumberFormat('bg-BG',{maximumFractionDigits:8}).format(v):cur in METALS?grams(v):num(v);
+const parseAmount=(s,cur)=>{if(!small(cur))return parse(s);const t=String(s).replace(/\s/g,'').replace(',','.');return t===''?NaN:Number(t)};
 const rateOf=a=>a.cur==='EUR'?1:Number(a.rate)||0;
 const inEur=a=>(Number(a.balance)||0)*rateOf(a);
 const total=()=>Math.round(accounts.reduce((s,a)=>s+inEur(a),0)*100)/100;
@@ -101,7 +104,7 @@ function render(){
     if(!accounts.length)list.append(el('p','Още няма сметки. Натисни „Добави“.','mut'));
     [...accounts].sort((a,b)=>inEur(b)-inEur(a)).forEach(a=>{
       const row=el('div',null,'acc'),left=el('div');
-      left.append(el('div',a.name,'name'),el('div',a.type+(a.cur==='EUR'?'':' · '+a.cur),'mut'));
+      left.append(el('div',a.name,'name'),el('div',a.type+(a.cur in METALS?' · '+METALS[a.cur]+' · ≈ '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(a.balance/OUNCE)+' тр. унц.':a.cur==='EUR'?'':' · '+a.cur),'mut'));
       const old=days(a.updated);
       const stamp=el('div',old>30?'не е обновявана от '+bgDate(a.updated):'обновена '+bgDate(a.updated),old>30?'warn':'mut');
       if(old>30)stamp.prepend(icon('triangle-alert'));
@@ -121,9 +124,9 @@ function render(){
 
   pie(t);
   const used=[...new Set(accounts.map(a=>a.cur))].filter(c=>rates.rates[c]);
-  const price=c=>'1 '+c+' = '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(rates.rates[c])+' €';
-  const fiat=used.filter(c=>!COINS.includes(c)),coin=used.filter(c=>COINS.includes(c));
-  $('ratesNote').textContent=[fiat.length&&'Курсове на ЕЦБ към '+bgDate(rates.date)+': '+fiat.map(price).join(', '),coin.length&&'Крипто цени от Coinbase: '+coin.map(price).join(', ')].filter(Boolean).join('. ');
+  const price=c=>(c in METALS?'1 г '+METALS[c]:'1 '+c)+' = '+new Intl.NumberFormat('bg-BG',{maximumFractionDigits:4}).format(rates.rates[c])+' €';
+  const fiat=used.filter(c=>!small(c)),coin=used.filter(c=>COINS.includes(c)),metal=used.filter(c=>c in METALS);
+  $('ratesNote').textContent=[fiat.length&&'Курсове на ЕЦБ към '+bgDate(rates.date)+': '+fiat.map(price).join(', '),coin.length&&'Крипто цени от Coinbase: '+coin.map(price).join(', '),metal.length&&'Метали (световна борсова цена): '+metal.map(price).join(', ')].filter(Boolean).join('. ');
   runway(t);badges(t,sorted);
   $('remind').hidden=!accounts.length||sorted.some(s=>s.date.slice(0,7)===today().slice(0,7));
 
@@ -283,15 +286,17 @@ function chart(data){
 const form=$('form'),F=form.elements;
 // With a rate from the ECB there is nothing to type; the field stays for the days when it cannot be reached.
 const rateVis=()=>{
-  const cur=F.cur.value,auto=rates.rates[cur];
-  $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е 1 '+cur+'?';
-  $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?'1 '+cur+' = '+String(auto).replace('.',',')+' € ('+(COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
-  $('amountText').textContent=COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
-  F.balance.placeholder=COINS.includes(cur)?'напр. 0,015':'0,00';
+  const cur=F.cur.value,auto=rates.rates[cur],metal=cur in METALS;
+  $('rateL').hidden=cur==='EUR'||!!auto;$('rateText').textContent='Колко евро е '+(metal?'1 грам ':'1 ')+(metal?METALS[cur]:cur)+'?';
+  $('rateAuto').hidden=!auto;$('rateAuto').textContent=auto?(metal?'1 г '+METALS[cur]:'1 '+cur)+' = '+String(auto).replace('.',',')+' € ('+(metal?'борсова цена':COINS.includes(cur)?'цена от Coinbase':'курс на ЕЦБ')+', обновява се сам)':'';
+  $('unitL').hidden=!metal;if(!metal)F.unit.value='g';
+  $('amountText').textContent=metal?'Колко '+(F.unit.value==='oz'?'тройунции':'грама')+' имаш':COINS.includes(cur)?'Колко '+cur+' имаш':'Сума';
+  F.balance.placeholder=metal?'напр. 2':COINS.includes(cur)?'напр. 0,015':'0,00';
 };
 // Tapping a filled amount selects it, so the new one is typed straight over it.
 F.balance.onfocus=()=>setTimeout(()=>F.balance.select());
-F.cur.onchange=rateVis;
+F.cur.onchange=()=>{if(F.cur.value in METALS&&F.type.value==='Банка')F.type.value='Инвестиции';rateVis()};
+F.unit.onchange=rateVis;
 function openEd(a){
   editing=a||null;form.reset();$('ferr').textContent='';
   if(a){F['name'].value=a.name;F.type.value=a.type;F.cur.value=a.cur;F.balance.value=qty(a.balance,a.cur);F.rate.value=a.rate?String(a.rate).replace('.',','):''}
@@ -303,7 +308,7 @@ $('addBtn').onclick=()=>openEd();
 $('cancel').onclick=()=>{$('editor').close()};
 form.onsubmit=async e=>{
   e.preventDefault();
-  const cur=F.cur.value,balance=!editing&&!F.balance.value.trim()?0:parseAmount(F.balance.value,cur),rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
+  const cur=F.cur.value,entered=!editing&&!F.balance.value.trim()?0:parseAmount(F.balance.value,cur),balance=F.unit.value==='oz'?Math.round(entered*OUNCE*1e4)/1e4:entered,rate=cur==='EUR'?null:rates.rates[cur]||Number(F.rate.value.trim().replace(',','.'));
   $('ferr').textContent='';
   if(!isFinite(balance)){$('ferr').textContent='Невалидна сума.';return}
   if(rate!==null&&!(rate>0)){$('ferr').textContent='Въведи курс към евро.';return}

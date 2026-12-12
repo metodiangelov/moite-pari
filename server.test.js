@@ -292,3 +292,18 @@ test('debts saved before the kind was removed stay subtracted', async t => {
   const [acc1] = (await b('GET', '/api/state')).data.accounts;
   assert.deepEqual([acc1.type, acc1.balance], ['Друго', -300]);
 });
+
+test('gold and silver are priced per gram from the dollar price', async t => {
+  const feed = require('node:http').createServer((req, res) => res.end(req.url.includes('XAU') ? JSON.stringify({ price: 3110.34768 }) : JSON.stringify({ price: 'x' })));
+  const ecb = require('node:http').createServer((req, res) => res.end("<Cube time='2026-12-10'><Cube currency='USD' rate='1.25'/></Cube>"));
+  await Promise.all([feed, ecb].map(s => new Promise(ok => s.listen(0, ok))));
+  const { server, client } = await start({ RATES_URL: 'http://127.0.0.1:' + ecb.address().port, METALS_URL: 'http://127.0.0.1:' + feed.address().port });
+  t.after(() => { server.close(); for (const s of [feed, ecb]) { s.close(); s.closeAllConnections(); } });
+  const a = client();
+  await a('POST', '/api/register', user);
+  await a('POST', '/api/accounts', { ...acc, type: 'Инвестиции', cur: 'XAU', balance: 2, rate: 1 });
+  const mine = (await a('GET', '/api/state')).data;
+  assert.equal(mine.accounts[0].rate, 80); // 3110.34768 $ per ounce x 0.8 € per $ / 31.1034768 g
+  assert.equal(mine.accounts[0].balance, 2);
+  assert.equal(mine.rates.rates.XAG, undefined);
+});

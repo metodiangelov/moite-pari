@@ -8,7 +8,9 @@ const database = require('./db');
 const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Друго'];
 const FIAT = ['EUR', 'USD', 'GBP', 'CHF'];
 const COINS = ['BTC', 'ETH', 'SOL', 'USDT'];
-const CURRENCIES = [...FIAT, ...COINS];
+const METALS = ['XAU', 'XAG']; // gold and silver; a balance is kept in grams and the rate is euro per gram
+const OUNCE_G = 31.1034768; // one troy ounce
+const CURRENCIES = [...FIAT, ...COINS, ...METALS];
 const SESSION_MS = 30 * 864e5;
 const HELP = JSON.parse(fs.readFileSync(path.join(__dirname, 'help.json'), 'utf8'));
 
@@ -204,9 +206,25 @@ function createApp(env = process.env) {
     }));
     return coins;
   }
+  // Gold and silver: dollars per troy ounce from a public price list, turned into euro per gram with the ECB rate.
+  const METALS_URL = env.METALS_URL || (env.RATES_URL ? 'off' : 'https://api.gold-api.com');
+  let metals = {}, metalsUntil = 0;
+  async function getMetals(usd) {
+    if (METALS_URL === 'off' || !usd) return metals;
+    if (Date.now() < metalsUntil) return metals;
+    metalsUntil = Date.now() + 10 * 60e3;
+    await Promise.all(METALS.map(async metal => {
+      try {
+        const r = await fetch(`${METALS_URL}/price/${metal}`, { signal: AbortSignal.timeout(4000) });
+        const price = Number(r.ok && (await r.json()).price);
+        if (price > 0 && price < 1e6) metals = { ...metals, [metal]: Math.round(price * usd / OUNCE_G * 1e4) / 1e4 };
+      } catch { console.error('Metal price unavailable', metal); }
+    }));
+    return metals;
+  }
   async function getRates() {
     const [ecb, crypto] = await Promise.all([getEcb(), getCoins()]);
-    return { date: ecb?.date || null, rates: { ...ecb?.rates, ...crypto } };
+    return { date: ecb?.date || null, rates: { ...ecb?.rates, ...crypto, ...await getMetals(ecb?.rates.USD) } };
   }
   const withRate = async body => {
     const rate = (await getRates()).rates[body.cur];
