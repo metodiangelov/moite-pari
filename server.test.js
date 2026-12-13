@@ -348,3 +348,22 @@ test('a currency the person names is accepted with a price typed by hand', async
   const { accounts } = (await a('GET', '/api/state')).data;
   assert.deepEqual(accounts.map(x => [x.cur, x.rate]).sort(), [['XRP', 0.5], ['мед', 8]]);
 });
+
+test('stats for the owner: needs the key, counts sign-ups by link label and first accounts', async t => {
+  const off = await start();
+  t.after(() => off.server.close());
+  assert.equal((await off.client()('GET', '/api/stats', undefined, { 'X-Stats-Key': 'k' })).status, 404);
+  const { server, client } = await start({ STATS_KEY: 'secret-key' });
+  t.after(() => server.close());
+  const a = client(), b = client(), owner = client();
+  await a('POST', '/api/register', { ...user, ref: 'TikTok' });
+  await a('POST', '/api/accounts', acc);
+  await b('POST', '/api/register', { ...user, email: 'two@example.test', ref: '<script>' });
+  assert.equal((await owner('GET', '/api/stats')).status, 401);
+  assert.equal((await owner('GET', '/api/stats', undefined, { 'X-Stats-Key': 'wrong' })).status, 401);
+  const { data } = await owner('GET', '/api/stats', undefined, { 'X-Stats-Key': 'secret-key' });
+  assert.equal(data.users, 2);
+  assert.equal(data.withAccount, 1);
+  assert.deepEqual(data.refs.map(r => [r.ref, r.users, r.withAccount]).sort(), [['(без етикет)', 1, 0], ['tiktok', 1, 1]]);
+  assert.equal(data.days.reduce((s, d) => s + d.n, 0), 2);
+});

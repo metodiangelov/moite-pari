@@ -4,6 +4,8 @@ const $=id=>document.getElementById(id);
 const eur=n=>new Intl.NumberFormat('bg-BG',{style:'currency',currency:'EUR'}).format(n);
 const num=n=>new Intl.NumberFormat('bg-BG',{maximumFractionDigits:2}).format(n);
 // Coins are counted in small pieces, so they keep 8 decimals and a dot is never a thousands separator.
+// A link like ?ref=tiktok is kept only in memory, so a registration in this visit can say where the person came from.
+const REF=(new URLSearchParams(location.search).get('ref')||'').slice(0,20);
 const COINS=['BTC','ETH','SOL','USDT'],METALS={XAU:'злато',XAG:'сребро'},OUNCE=31.1034768;
 // Metals are counted in grams; a troy ounce is shown next to them.
 const KNOWN=['EUR','USD','GBP','CHF',...COINS,'XAU','XAG'],custom=cur=>!KNOWN.includes(cur); // a name the person made up
@@ -428,7 +430,7 @@ $('guestRegister').onclick=$('guestRegister2').onclick=()=>show('register');$('g
 $('toGuest').onclick=()=>{if(guest){showApp();render()}else{history.replaceState(null,'','/');load()}};
 $('authForm').onsubmit=async e=>{
   e.preventDefault();$('authErr').textContent='';
-  const f=$('authForm').elements,body={email:f.email.value,password:f.password.value,token:resetToken,website:f.website.value,...proof};
+  const f=$('authForm').elements,body={email:f.email.value,password:f.password.value,token:resetToken,website:f.website.value,ref:REF,...proof};
   if(mode!=='reset'&&!proof){$('authErr').textContent='Отбележи „Не съм робот“ и изчакай отметката.';return}
   $('authBtn').disabled=true;
   try{

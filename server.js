@@ -78,6 +78,8 @@ function createApp(env = process.env) {
   const ready = () => schema ||= (async () => {
     for (const sql of SCHEMA) await run(sql);
     await run('ALTER TABLE users ADD COLUMN pro_until TEXT').catch(() => {}); // fails once the column is there
+    await run('ALTER TABLE users ADD COLUMN ref TEXT').catch(() => {}); // the label of the link a person came from
+    await run('ALTER TABLE users ADD COLUMN seen TEXT').catch(() => {}); // the last day the person used the app
     // The separate "debt" kind was removed. Anything saved with it stays subtracted, as a negative amount.
     await run("UPDATE accounts SET type='Друго', balance=-balance WHERE type='Дълг'");
     // Gold and silver were filed under another kind before "precious metals" existed. Moved once, so a later choice is kept.
@@ -146,6 +148,8 @@ function createApp(env = process.env) {
       await run("UPDATE users SET plan='free', pro_until=NULL WHERE id=?", u.id);
       return { ...u, plan: 'free', pro_until: null };
     }
+    // One small write a day: the last day this person was here.
+    if (u && u.seen !== today()) await run('UPDATE users SET seen=? WHERE id=?', today(), u.id);
     return u;
   }
 
@@ -380,13 +384,38 @@ function createApp(env = process.env) {
     },
     'GET /api/challenge': () => challenge(),
     'GET /api/rates': async () => getRates(),
+    // Numbers for the owner only: the key is set in STATS_KEY. Without it the page does not exist.
+    'GET /api/stats': async ({ req, ip }) => {
+      if (!env.STATS_KEY) throw fail(404, 'Not found');
+      rateLimit('stats:' + ip, 30);
+      if (!crypto.timingSafeEqual(Buffer.from(sha(String(req.headers['x-stats-key'] || ''))), Buffer.from(sha(env.STATS_KEY)))) throw fail(401, 'Грешен ключ.');
+      const ago = n => new Intl.DateTimeFormat('en-CA', { timeZone: env.TZ_NAME || 'Europe/Sofia' }).format(new Date(Date.now() - n * 864e5));
+      const n = v => Number(v) || 0;
+      const t = await one(`SELECT COUNT(*) AS users,
+        SUM(CASE WHEN EXISTS(SELECT 1 FROM accounts a WHERE a.user_id=users.id) THEN 1 ELSE 0 END) AS with_account,
+        SUM(CASE WHEN plan='pro' THEN 1 ELSE 0 END) AS pro,
+        SUM(CASE WHEN seen>created THEN 1 ELSE 0 END) AS came_back,
+        SUM(CASE WHEN seen>=? THEN 1 ELSE 0 END) AS active7 FROM users`, ago(7));
+      const old = await one("SELECT COUNT(*) AS users, SUM(CASE WHEN seen>=date(created,'+7 day') THEN 1 ELSE 0 END) AS kept FROM users WHERE created<=?", ago(7));
+      const days = await all('SELECT created AS day, COUNT(*) AS n FROM users WHERE created>=? GROUP BY created ORDER BY created', ago(29));
+      const refs = await all(`SELECT COALESCE(ref,'(без етикет)') AS ref, COUNT(*) AS users,
+        SUM(CASE WHEN EXISTS(SELECT 1 FROM accounts a WHERE a.user_id=users.id) THEN 1 ELSE 0 END) AS with_account FROM users GROUP BY ref ORDER BY users DESC LIMIT 30`);
+      return {
+        today: today(),
+        users: n(t.users), withAccount: n(t.with_account), pro: n(t.pro), cameBack: n(t.came_back), active7: n(t.active7),
+        oldUsers: n(old.users), kept7: n(old.kept),
+        days: days.map(d => ({ day: d.day, n: n(d.n) })),
+        refs: refs.map(r => ({ ref: r.ref, users: n(r.users), withAccount: n(r.with_account) })),
+      };
+    },
     'GET /api/config': () => ({ freeLimit: FREE_LIMIT, mail, chat, help, paddle: selling ? { token: env.PADDLE_CLIENT_TOKEN, sandbox } : null }),
     'POST /api/register': async ({ body, res, ip }) => {
       rateLimit('reg:' + ip);
       checkHuman(body);
       const { email, password } = credentials(body);
       const pass = await hashPassword(password);
-      const r = await run('INSERT OR IGNORE INTO users(email,pass,created) VALUES (?,?,?)', email, pass, today());
+      const ref = /^[\w-]{1,20}$/.test(String(body.ref || '')) ? String(body.ref).toLowerCase() : null;
+      const r = await run('INSERT OR IGNORE INTO users(email,pass,created,ref,seen) VALUES (?,?,?,?,?)', email, pass, today(), ref, today());
       if (!r.changes) throw fail(409, 'Вече има регистрация с този имейл.');
       await startSession(res, r.lastId);
     },
@@ -509,7 +538,7 @@ function createApp(env = process.env) {
 
   const files = {
     '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/icons.js': ['icons.js', 'text/javascript'], '/help.js': ['help.js', 'text/javascript'], '/background.js': ['background.js', 'text/javascript'], '/chat.js': ['chat.js', 'text/javascript'],
-    '/style.css': ['style.css', 'text/css'], '/pay': ['pay.html', 'text/html'], '/pay.js': ['pay.js', 'text/javascript'], '/privacy': ['privacy.html', 'text/html'],
+    '/style.css': ['style.css', 'text/css'], '/stats': ['stats.html', 'text/html'], '/stats.js': ['stats.js', 'text/javascript'], '/pay': ['pay.html', 'text/html'], '/pay.js': ['pay.js', 'text/javascript'], '/privacy': ['privacy.html', 'text/html'],
     '/site.webmanifest': ['site.webmanifest', 'application/manifest+json'], '/favicon.ico': ['favicon.ico', 'image/x-icon'],
   };
   for (const name of ['favicon-16x16', 'favicon-32x32', 'favicon-48x48', 'apple-touch-icon', 'android-chrome-192x192', 'android-chrome-512x512']) {

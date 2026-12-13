@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="bg"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Статистика - Моите пари</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32"><meta name="theme-color" content="#d4a62a"><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<h1>Статистика</h1>
+<form class="card" id="keyForm"><label>Ключ<input type="password" id="key" autocomplete="off" required></label><div class="row"><button class="pri">Покажи</button></div><p id="err" class="warn" role="alert"></p></form>
+<div id="out" hidden>
+<section class="card"><h2>Общо</h2><div class="split" id="tiles"></div></section>
+<section class="card"><h2>Нови регистрации, последните 30 дни</h2><div id="days"></div></section>
+<section class="card"><h2>Откъде идват</h2><div id="refs"></div><p class="mut">Линк с етикет: <b>/?ref=tiktok</b>. Етикетът се записва само при регистрация.</p></section>
+</div>
+<script src="/stats.js"></script>
+</main></body></html>
