@@ -3,6 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const database = require('./db');
 
 const TYPES = ['Банка', 'Брой', 'Инвестиции', 'Крипто', 'Благородни метали', 'Друго'];
@@ -22,6 +23,35 @@ function createApp(env = process.env) {
   const help = env.HELP_JSON ? JSON.parse(env.HELP_JSON) : HELP;
   const THUMB_URL = env.THUMB_URL || 'https://i.ytimg.com/vi';
   const listed = new Set(help.map(v => youtubeId(v.url)).filter(Boolean));
+  // Files of the site are read once and kept; they are read again only when the file changes on disk.
+  // Text is also packed once (brotli or gzip), and every answer carries an ETag, so a returning visitor gets "unchanged" instead of the file.
+  const kept = new Map();
+  function keptFile(file) {
+    const full = path.join(__dirname, 'public', file);
+    const mtime = fs.statSync(full).mtimeMs;
+    let e = kept.get(file);
+    if (!e || e.mtime !== mtime) {
+      const body = fs.readFileSync(full);
+      e = { mtime, body, etag: 'W/"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"', br: null, gz: null };
+      kept.set(file, e);
+    }
+    return e;
+  }
+  const packable = type => /^text\/|javascript|json/.test(type);
+  function sendKept(req, res, file, type, cache) {
+    const e = keptFile(file), accept = String(req.headers['accept-encoding'] || '');
+    const way = packable(type) && e.body.length > 1024 ? (/\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gz' : null) : null;
+    const headers = { 'Content-Type': packable(type) ? type + '; charset=utf-8' : type, 'Cache-Control': cache, ETag: e.etag, Vary: 'Accept-Encoding' };
+    if (String(req.headers['if-none-match'] || '').split(',').some(t => t.trim() === e.etag)) { res.writeHead(304, headers); return res.end(); }
+    let body = e.body;
+    if (way) {
+      body = e[way] ||= way === 'br' ? zlib.brotliCompressSync(e.body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }) : zlib.gzipSync(e.body, { level: 9 });
+      headers['Content-Encoding'] = way === 'br' ? 'br' : 'gzip';
+    }
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(body);
+  }
   const thumbs = new Map();
   async function thumbnail(id) {
     if (!thumbs.has(id)) {
@@ -560,7 +590,7 @@ function createApp(env = process.env) {
       const method = req.method === 'HEAD' ? 'GET' : req.method;
       if (method === 'GET' && url === '/bg.mp4') {
         // Safari plays video only when the server can send parts of the file.
-        const video = fs.readFileSync(path.join(__dirname, 'public', 'bg.mp4'));
+        const video = keptFile('bg.mp4').body;
         const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
         const start = range ? Number(range[1]) : 0;
         const end = range && range[2] ? Math.min(Number(range[2]), video.length - 1) : video.length - 1;
@@ -585,9 +615,8 @@ function createApp(env = process.env) {
           res.setHeader('Content-Security-Policy', "default-src 'self' https://*.paddle.com; style-src 'self' 'unsafe-inline' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; frame-ancestors 'none'; base-uri 'none'");
           res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
         }
-        // Pages and scripts are always asked for again, so a new version is never hidden behind an old copy in the browser.
-        res.writeHead(200, { 'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8', 'Cache-Control': type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache' });
-        return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
+        // Pages and scripts are checked again on every visit (cheap: the ETag says "unchanged"), so a new version is never hidden behind an old copy.
+        return sendKept(req, res, file, type, type.startsWith('image/') ? 'public, max-age=86400' : 'no-cache');
       }
       if (url === '/api/paddle-webhook' && req.method === 'POST') {
         if (!billing) throw fail(404, 'Not found');

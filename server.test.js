@@ -367,3 +367,22 @@ test('stats for the owner: needs the key, counts sign-ups by link label and firs
   assert.deepEqual(data.refs.map(r => [r.ref, r.users, r.withAccount]).sort(), [['(без етикет)', 1, 0], ['tiktok', 1, 1]]);
   assert.equal(data.days.reduce((s, d) => s + d.n, 0), 2);
 });
+
+test('pages are sent packed and checked with an ETag, so a returning visitor gets "unchanged"', async t => {
+  const { server, base } = await start();
+  t.after(() => server.close());
+  const get = (url, headers = {}) => fetch(base + url, { headers: { 'Accept-Encoding': 'br, gzip', ...headers } });
+  const packed = await get('/app.js');
+  assert.equal(packed.headers.get('content-encoding'), 'br');
+  assert.match(packed.headers.get('content-type'), /javascript/);
+  const plain = await (await get('/app.js', { 'Accept-Encoding': 'identity' })).text();
+  assert.ok(plain.length > 20000 && (await packed.text()) === plain);
+  assert.equal((await get('/app.js', { 'Accept-Encoding': 'gzip' })).headers.get('content-encoding'), 'gzip');
+  const etag = packed.headers.get('etag');
+  assert.equal((await get('/app.js', { 'If-None-Match': etag })).status, 304);
+  assert.equal((await get('/app.js', { 'If-None-Match': 'W/"other"' })).status, 200);
+  assert.equal((await get('/favicon-32x32.png')).headers.get('content-encoding'), null);
+  assert.equal((await get('/pay')).status, 200);
+  const part = await get('/bg.mp4', { Range: 'bytes=0-9' });
+  assert.equal(part.status, 206);
+});

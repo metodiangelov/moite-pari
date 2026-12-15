@@ -38,8 +38,10 @@ async function api(method,url,body){
   if(!r.ok){const e=new Error(data.error||'Нещо се обърка.');e.status=r.status;throw e}
   return data;
 }
+// The server's settings are asked for once; the help and chat parts share the answer.
+let configAsked;const loadConfig=()=>configAsked||=api('GET','/api/config');
 async function startGuest(){
-  const {freeLimit,mail}=await api('GET','/api/config');
+  const {freeLimit,mail}=await loadConfig();
   canMail=mail;guest=true;me={freeLimit};accounts=[];snaps=[];goal=null;showApp();render();
   try{rates=await api('GET','/api/rates')}catch{}
 }

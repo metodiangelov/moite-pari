@@ -2,7 +2,7 @@
 // Live chat window. It appears only when the server has Telegram set up.
 (async()=>{
   const get=async(url,options)=>{const r=await fetch(url,options);const d=await r.json();if(!r.ok)throw new Error(d.error);return d};
-  let config;try{config=await get('/api/config')}catch{return}
+  let config;try{config=await loadConfig()}catch{return}
   if(!config.chat)return;
   const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
   const toggle=make('button'),panel=make('div','chat'),list=make('div','chat-list'),note=make('p','warn'),form=make('form'),input=make('input'),trap=make('input','trap'),send=make('button','pri');

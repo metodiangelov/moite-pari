@@ -5,7 +5,7 @@
 (async () => {
   const youtubeId = url => /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/.exec(url || '')?.[1];
   let videos = [];
-  try { videos = (await (await fetch('/api/config')).json()).help.filter(v => youtubeId(v.url)); } catch { return; }
+  try { videos = (await loadConfig()).help.filter(v => youtubeId(v.url)); } catch { return; }
   if (!videos.length) return;
   const screen = () => document.body.dataset.screen || (location.pathname === '/privacy' ? 'privacy' : '');
   let list = [];
