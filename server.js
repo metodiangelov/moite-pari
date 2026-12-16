@@ -65,7 +65,7 @@ function createApp(env = process.env) {
   }
   const DB_PATH = env.DB_PATH || path.join(__dirname, 'data.db');
   const APP_URL = (env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const FREE_LIMIT = Number(env.FREE_LIMIT || 5);
+  const FREE_LIMIT = Number(env.FREE_LIMIT || 0); // accounts without a paid plan; 0 means no limit, everything is free
   const secure = APP_URL.startsWith('https://');
   // Values pasted into the hosting panel often carry a stray space or new line.
   env = { ...env };
@@ -504,8 +504,8 @@ function createApp(env = process.env) {
     'POST /api/accounts': async ({ user, body }) => {
       const a = accountInput(await withRate(body));
       const r = await run(`INSERT INTO accounts(user_id,name,type,cur,balance,rate,updated) SELECT ?,?,?,?,?,?,?
-        WHERE ? = 'pro' OR (SELECT COUNT(*) FROM accounts WHERE user_id=?) < ?`,
-        user.id, a.name, a.type, a.cur, a.balance, a.rate, today(), user.plan, user.id, FREE_LIMIT);
+        WHERE ? = 'pro' OR ? = 0 OR (SELECT COUNT(*) FROM accounts WHERE user_id=?) < ?`,
+        user.id, a.name, a.type, a.cur, a.balance, a.rate, today(), user.plan, FREE_LIMIT, user.id, FREE_LIMIT);
       if (!r.changes) throw fail(402, `Безплатният план е до ${FREE_LIMIT} сметки.`);
     },
     'PUT /api/accounts/:id': async ({ user, body, id }) => {

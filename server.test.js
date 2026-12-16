@@ -386,3 +386,14 @@ test('pages are sent packed and checked with an ETag, so a returning visitor get
   const part = await get('/bg.mp4', { Range: 'bytes=0-9' });
   assert.equal(part.status, 206);
 });
+
+test('everything is free by default: no limit on the number of accounts', async t => {
+  const { server, client } = await start();
+  t.after(() => server.close());
+  const a = client();
+  await a('POST', '/api/register', user);
+  for (let i = 0; i < 12; i++) assert.equal((await a('POST', '/api/accounts', acc)).status, 200);
+  const { data } = await a('GET', '/api/state');
+  assert.equal(data.accounts.length, 12);
+  assert.equal(data.freeLimit, 0);
+});

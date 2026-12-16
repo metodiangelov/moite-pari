@@ -57,7 +57,7 @@ function guestAct(method,url,body,done,onError){
   if(kind==='goal')goal=method==='PUT'?body:null;
   else if(kind==='accounts'){
     if(method==='POST'){
-      if(accounts.length>=me.freeLimit){(onError||say)('Безплатният план е до '+me.freeLimit+' сметки.');return false}
+      if(me.freeLimit&&accounts.length>=me.freeLimit){(onError||say)('Безплатният план е до '+me.freeLimit+' сметки.');return false}
       accounts.push({...body,id:++guestId,updated:today()});
     }else if(method==='PUT')accounts=accounts.map(a=>a.id===+id?{...body,id:a.id,updated:today()}:a);
     else accounts=accounts.filter(a=>a.id!==+id);
@@ -80,10 +80,13 @@ async function load(){
   showApp();
   const pro=me.user.plan==='pro';
   $('who').textContent=$('payEmail').textContent=me.user.email;
-  $('planBadge').textContent=pro?'Pro план · Активен'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):'Безплатен план · до '+me.freeLimit+' сметки';
+  $('planBadge').textContent=pro?'Pro план · Активен'+(me.user.until?' до '+me.user.until.split('-').reverse().join('.'):''):me.freeLimit?'Безплатен план · до '+me.freeLimit+' сметки':'Безплатен · без ограничения';
   $('planBadge').classList.toggle('is-pro',pro);
-  $('proCard').hidden=pro||!(me.billing||me.revolut);$('portal').hidden=!pro||!me.user.portal;
-  $('planSec').hidden=$('proCard').hidden&&$('portal').hidden;
+  // With no limit on accounts everything is free, and the payment link is only a gift.
+  const free=!me.freeLimit;
+  $('proCard').hidden=free||pro||!(me.billing||me.revolut);$('portal').hidden=!pro||!me.user.portal;
+  $('donateCard').hidden=!(free&&me.revolut);if(me.revolut)$('donLink').href=me.revolut.link;
+  $('planSec').hidden=$('proCard').hidden&&$('portal').hidden&&$('donateCard').hidden;
   $('proTerm').textContent=me.billing?'Отказваш по всяко време':'Плащаш веднъж за година, без автоматично подновяване';
   $('revOr').textContent=me.billing?'Или с Revolut':'Плащане с Revolut';
   $('byCard').hidden=!me.billing;$('byRevolut').hidden=!me.revolut;
